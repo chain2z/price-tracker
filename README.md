@@ -1,12 +1,12 @@
 # Price Tracker
 
-Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, and Big C. This MVP runs locally, stores data in SQLite, and uses mock store adapters by default.
+Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, and Big C. This MVP runs locally, stores data in SQLite, uses the real Lotus's public product sitemap for catalog search, and falls back to mock data for stores that block normal server-side requests.
 
 ## Current Status
 
 - Frontend: Tauri scaffold + React + TypeScript + Tailwind CSS + TanStack Query + Zustand + Recharts.
 - Backend: FastAPI + SQLite + SQLModel.
-- Store data: mock adapters only.
+- Store data: Lotus's real product sitemap for product URLs/catalog names; Watsons and Big C currently use mock fallback because their sites block normal backend HTTP search requests.
 - Notifications: frontend toast messages while the app/backend are open.
 - No login, no cloud backend, no paid services.
 
@@ -96,18 +96,26 @@ All stores implement `StoreAdapter` in `app/backend/app/adapters/base.py`:
 - `fetch_product_detail(product_url, location=None)`
 - `fetch_price(product_url, location=None)`
 
-Files to edit first for real scraping:
+Current adapter behavior:
+
+- Lotus's: reads the public product sitemap advertised by Lotus's, searches real product URLs/titles, and marks price as unknown because the sitemap does not include price.
+- Watsons: probes the search page, detects access blocking, and falls back to mock results.
+- Big C: probes the search page, detects Cloudflare/access blocking, and falls back to mock results.
+- To force deterministic mock-only mode, run the backend with `PRICE_TRACKER_USE_MOCK_ADAPTERS=true`.
+
+Files to edit first for deeper real scraping:
 
 - `app/backend/app/adapters/lotus.py`
 - `app/backend/app/adapters/watsons.py`
 - `app/backend/app/adapters/bigc.py`
-- `app/backend/app/adapters/__init__.py` to switch from mock adapters to real adapters when ready.
+- `app/backend/app/adapters/__init__.py` for fallback behavior and adapter selection.
 
 Real scraping requires inspecting each store website/API and respecting terms of service. Price, stock, delivery fee, and membership price may vary by location, promotion, and time.
 
 ## MVP Limitations
 
-- First version uses mock adapters.
+- Lotus's real catalog results show product page links but price is unknown until a safe product-detail price source is added.
+- Watsons and Big C use mock fallback unless a permitted API/page strategy is added.
 - Local notifications only work while the app is open.
 - No background refresh when the app is completely closed.
 - Approximate location is manually entered and not based on a paid IP geolocation API.

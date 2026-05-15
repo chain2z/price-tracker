@@ -1,16 +1,224 @@
+import asyncio
+import json
+import re
+import xml.etree.ElementTree as ET
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from urllib.parse import unquote, urlparse
+
+import httpx
+from rapidfuzz import fuzz
+
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
+from app.utils.size_parser import parse_size
+from app.utils.text_normalization import detect_brand, keyword_set, normalize_text
+from app.utils.time import utc_now
+
+
+SITEMAP_INDEX_URL = "https://phoenix.lotuss.com/public/sitemap/th/sitemap.xml"
+SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+PRODUCT_SITEMAP_MARKER = "sitemap-products"
+CACHE_TTL = timedelta(hours=12)
+CACHE_PATH = Path(__file__).resolve().parents[2] / ".cache" / "lotus_products.json"
+
+
+@dataclass(frozen=True)
+class LotusSitemapProduct:
+    title: str
+    product_url: str
+    last_modified: str | None = None
+
+
+_PRODUCT_CACHE: list[LotusSitemapProduct] | None = None
+_PRODUCT_CACHE_EXPIRES_AT: datetime | None = None
+_CACHE_LOCK = asyncio.Lock()
+
+
+def _slug_from_url(product_url: str) -> str:
+    path = urlparse(product_url).path.rstrip("/")
+    slug = path.split("/")[-1]
+    return unquote(slug)
+
+
+def title_from_product_url(product_url: str) -> str:
+    slug = _slug_from_url(product_url)
+    slug = re.sub(r"-\d{6,}$", "", slug)
+    title = slug.replace("-", " ")
+    title = re.sub(r"\buv\b", "UV", title, flags=re.IGNORECASE)
+    title = re.sub(r"\bspf\b", "SPF", title, flags=re.IGNORECASE)
+    title = re.sub(r"\bpa\b", "PA", title, flags=re.IGNORECASE)
+    title = title.title().replace("Uv", "UV").replace("Spf", "SPF").replace("Pa", "PA")
+    return re.sub(r"(\d+(?:\.\d+)?)\s*(Ml|G|Kg|L)\b", lambda match: f"{match.group(1)}{match.group(2).lower()}", title)
+
+
+def _read_disk_cache() -> list[LotusSitemapProduct] | None:
+    if not CACHE_PATH.exists():
+        return None
+    try:
+        payload = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+        fetched_at = datetime.fromisoformat(payload["fetched_at"])
+        if fetched_at.tzinfo is None:
+            fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+        if fetched_at + CACHE_TTL <= utc_now():
+            return None
+        return [LotusSitemapProduct(**row) for row in payload["products"]]
+    except (KeyError, TypeError, ValueError, OSError, json.JSONDecodeError):
+        return None
+
+
+def _write_disk_cache(products: list[LotusSitemapProduct]) -> None:
+    try:
+        CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
+        CACHE_PATH.write_text(
+            json.dumps(
+                {
+                    "fetched_at": utc_now().isoformat(),
+                    "products": [product.__dict__ for product in products],
+                },
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    except OSError:
+        return
+
+
+def _product_from_loc(loc_node: ET.Element) -> LotusSitemapProduct | None:
+    loc = loc_node.find("sm:loc", SITEMAP_NS)
+    if loc is None or not loc.text or "/th/product/" not in loc.text:
+        return None
+    lastmod = loc_node.find("sm:lastmod", SITEMAP_NS)
+    return LotusSitemapProduct(
+        title=title_from_product_url(loc.text),
+        product_url=loc.text,
+        last_modified=lastmod.text if lastmod is not None else None,
+    )
+
+
+def _score_catalog_product(query: str, product: LotusSitemapProduct) -> float:
+    normalized_query = normalize_text(query)
+    normalized_title = normalize_text(product.title)
+    query_brand = detect_brand(query)
+    product_brand = detect_brand(product.title)
+    query_tokens = keyword_set(query)
+    title_tokens = keyword_set(product.title)
+
+    score = fuzz.token_set_ratio(normalized_query, normalized_title)
+    if query_brand and product_brand == query_brand:
+        score += 65
+    if query_tokens:
+        score += (len(query_tokens & title_tokens) / len(query_tokens)) * 45
+    if normalized_query and normalized_query in normalized_title:
+        score += 25
+    return score
+
+
+def _should_keep_product(query: str, product: LotusSitemapProduct, score: float) -> bool:
+    query_brand = detect_brand(query)
+    product_brand = detect_brand(product.title)
+    if query_brand and product_brand == query_brand:
+        return True
+    if keyword_set(query) & keyword_set(product.title):
+        return True
+    return score >= 58
 
 
 class LotusAdapter(StoreAdapter):
     slug = "lotus"
-    name = "Lotus's Thailand"
+    name = "Lotus's"
+
+    async def _fetch_products_from_sitemap(self) -> list[LotusSitemapProduct]:
+        headers = {"User-Agent": "Mozilla/5.0 PriceTracker/0.1"}
+        async with httpx.AsyncClient(headers=headers, timeout=30.0, verify=False, follow_redirects=True) as client:
+            index_response = await client.get(SITEMAP_INDEX_URL)
+            index_response.raise_for_status()
+            index_root = ET.fromstring(index_response.content)
+            sitemap_urls = [
+                node.text
+                for node in index_root.findall(".//sm:loc", SITEMAP_NS)
+                if node.text and PRODUCT_SITEMAP_MARKER in node.text
+            ]
+            if not sitemap_urls:
+                raise AdapterNotImplementedError("Lotus's product sitemap was not found.")
+
+            sitemap_responses = await asyncio.gather(*(client.get(url) for url in sitemap_urls))
+            products: list[LotusSitemapProduct] = []
+            for response in sitemap_responses:
+                response.raise_for_status()
+                root = ET.fromstring(response.content)
+                for url_node in root.findall(".//sm:url", SITEMAP_NS):
+                    product = _product_from_loc(url_node)
+                    if product:
+                        products.append(product)
+            return products
+
+    async def _catalog_products(self) -> list[LotusSitemapProduct]:
+        global _PRODUCT_CACHE, _PRODUCT_CACHE_EXPIRES_AT
+
+        now = utc_now()
+        if _PRODUCT_CACHE is not None and _PRODUCT_CACHE_EXPIRES_AT and _PRODUCT_CACHE_EXPIRES_AT > now:
+            return _PRODUCT_CACHE
+
+        async with _CACHE_LOCK:
+            now = utc_now()
+            if _PRODUCT_CACHE is not None and _PRODUCT_CACHE_EXPIRES_AT and _PRODUCT_CACHE_EXPIRES_AT > now:
+                return _PRODUCT_CACHE
+
+            disk_products = _read_disk_cache()
+            if disk_products is not None:
+                _PRODUCT_CACHE = disk_products
+                _PRODUCT_CACHE_EXPIRES_AT = now + CACHE_TTL
+                return disk_products
+
+            products = await self._fetch_products_from_sitemap()
+            _PRODUCT_CACHE = products
+            _PRODUCT_CACHE_EXPIRES_AT = now + CACHE_TTL
+            _write_disk_cache(products)
+            return products
+
+    def _to_raw_candidate(self, product: LotusSitemapProduct) -> ProductCandidateRaw:
+        parsed_size = parse_size(product.title)
+        return ProductCandidateRaw(
+            store_slug=self.slug,
+            store_name=self.name,
+            title=product.title,
+            product_url=product.product_url,
+            current_price=0.0,
+            brand=detect_brand(product.title),
+            size_text=parsed_size.size_text if parsed_size else None,
+            discount_text="ราคายังไม่พร้อมจาก sitemap",
+            delivery_fee_status="unknown",
+            availability="unknown",
+            category=None,
+            raw_payload={
+                "source": "lotus_product_sitemap",
+                "price_status": "unknown",
+                "last_modified": product.last_modified,
+            },
+        )
 
     async def search_products(self, query: str, category: str | None = None, location: LocationContext | None = None) -> list[ProductCandidateRaw]:
-        # TODO: Inspect Lotus's website/API and choose HTTP, HTML parsing, or Playwright strategy.
-        raise AdapterNotImplementedError("Lotus's real adapter is not implemented yet.")
+        products = await self._catalog_products()
+        scored = [
+            (_score_catalog_product(query, product), product)
+            for product in products
+        ]
+        matches = [
+            (score, product)
+            for score, product in scored
+            if _should_keep_product(query, product, score)
+        ]
+        matches.sort(key=lambda item: item[0], reverse=True)
+        return [self._to_raw_candidate(product) for _, product in matches[:30]]
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
-        raise AdapterNotImplementedError("Lotus's real adapter is not implemented yet.")
+        for product in await self._catalog_products():
+            if product.product_url == product_url:
+                return self._to_raw_candidate(product)
+        if "/th/product/" in product_url:
+            return self._to_raw_candidate(LotusSitemapProduct(title=title_from_product_url(product_url), product_url=product_url))
+        return None
 
     async def fetch_price(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
-        raise AdapterNotImplementedError("Lotus's real adapter is not implemented yet.")
+        return await self.fetch_product_detail(product_url, location)

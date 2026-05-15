@@ -1,6 +1,6 @@
 from sqlmodel import Session, desc, select
 
-from app.adapters import get_mock_adapters
+from app.adapters import get_adapters
 from app.models import PriceSnapshot, ProductCandidate, Store, WatchedProduct
 from app.schemas import NotificationOut, RefreshResponse, WatchlistItemOut
 from app.services.location_service import get_location_context
@@ -67,21 +67,22 @@ def add_to_watchlist(session: Session, candidate_id: int, target_price: float | 
     session.add(item)
     session.commit()
     session.refresh(item)
-    snapshot = PriceSnapshot(
-        watched_product_id=item.id or 0,
-        store_slug=item.store_slug,
-        product_url=item.product_url,
-        price=candidate.current_price,
-        original_price=candidate.original_price,
-        promotion_price=candidate.promotion_price,
-        member_price=candidate.member_price,
-        delivery_fee=candidate.delivery_fee,
-        availability=candidate.availability,
-        discount_text=candidate.discount_text,
-        fetched_at=candidate.fetched_at,
-    )
-    session.add(snapshot)
-    session.commit()
+    if candidate.current_price > 0:
+        snapshot = PriceSnapshot(
+            watched_product_id=item.id or 0,
+            store_slug=item.store_slug,
+            product_url=item.product_url,
+            price=candidate.current_price,
+            original_price=candidate.original_price,
+            promotion_price=candidate.promotion_price,
+            member_price=candidate.member_price,
+            delivery_fee=candidate.delivery_fee,
+            availability=candidate.availability,
+            discount_text=candidate.discount_text,
+            fetched_at=candidate.fetched_at,
+        )
+        session.add(snapshot)
+        session.commit()
     return item
 
 
@@ -122,7 +123,7 @@ def delete_watchlist_item(session: Session, watched_id: int) -> None:
 
 
 async def refresh_watchlist(session: Session) -> RefreshResponse:
-    adapters = get_mock_adapters()
+    adapters = get_adapters()
     location = get_location_context(session)
     notifications: list[NotificationOut] = []
     rows = session.exec(select(WatchedProduct).where(WatchedProduct.is_active == True)).all()  # noqa: E712
@@ -131,7 +132,7 @@ async def refresh_watchlist(session: Session) -> RefreshResponse:
         if not adapter:
             continue
         raw = await adapter.fetch_price(item.product_url, location)
-        if not raw:
+        if not raw or raw.current_price <= 0:
             continue
         snapshot = PriceSnapshot(
             watched_product_id=item.id or 0,

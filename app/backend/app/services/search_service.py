@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlmodel import Session, select
 
-from app.adapters import get_mock_adapters
+from app.adapters import get_adapters
 from app.adapters.base import AdapterNotImplementedError, ProductCandidateRaw
 from app.config import get_settings
 from app.models import ProductCandidate, SearchSession, Store
@@ -52,7 +52,10 @@ def _candidate_out(candidate: ProductCandidate, store_name: str) -> ProductCandi
 async def _search_one_store(adapter, query: str, category: str | None, location) -> tuple[str, list[ProductCandidateRaw], StoreStatus]:
     settings = get_settings()
     try:
-        rows = await asyncio.wait_for(adapter.search_products(query, category, location), timeout=settings.per_store_timeout_seconds)
+        rows = await asyncio.wait_for(adapter.search_products(query, None, location), timeout=settings.per_store_timeout_seconds)
+        fallback_reason = getattr(adapter, "last_fallback_reason", None)
+        if fallback_reason:
+            return adapter.slug, rows, StoreStatus(status="fallback_mock", message=fallback_reason)
         return adapter.slug, rows, StoreStatus(status="success")
     except asyncio.TimeoutError:
         return adapter.slug, [], StoreStatus(status="timeout", message="ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด")
@@ -78,7 +81,7 @@ async def search_products(session: Session, query: str, category: str | None, st
     session.refresh(search_session)
 
     db_stores = {store.slug: store for store in session.exec(select(Store)).all()}
-    adapters = get_mock_adapters()
+    adapters = get_adapters()
     location = get_location_context(session)
     semaphore = asyncio.Semaphore(settings.max_concurrent_store_searches)
 

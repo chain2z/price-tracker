@@ -2,6 +2,8 @@ node_modules/
 dist/
 .vite/
 .run/
+.cache/
+app/backend/.cache/
 .venv/
 __pycache__/
 .pytest_cache/

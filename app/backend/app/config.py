@@ -1,15 +1,23 @@
 from functools import lru_cache
+import os
 from pathlib import Path
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    raw = os.getenv(name)
+    if raw is None:
+        return default
+    return raw.strip().lower() in {"1", "true", "yes", "on"}
 
 
 class Settings(BaseModel):
     app_name: str = "Price Tracker"
     database_url: str = f"sqlite:///{Path(__file__).resolve().parents[1] / 'price_tracker.db'}"
-    use_mock_adapters: bool = True
+    use_mock_adapters: bool = Field(default_factory=lambda: _env_bool("PRICE_TRACKER_USE_MOCK_ADAPTERS", False))
     max_candidates_per_store: int = 3
     search_cache_ttl_seconds: int = 45 * 60
-    per_store_timeout_seconds: float = 4.0
+    per_store_timeout_seconds: float = 18.0
     max_concurrent_store_searches: int = 3
 
 

@@ -1,5 +1,5 @@
 export function formatBaht(value?: number | null): string {
-  if (value === null || value === undefined) return "ไม่ทราบ";
+  if (value === null || value === undefined || value <= 0) return "ไม่ทราบ";
   return new Intl.NumberFormat("th-TH", {
     style: "currency",
     currency: "THB",
