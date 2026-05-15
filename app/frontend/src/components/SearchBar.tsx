@@ -2,14 +2,12 @@ import { Search } from "lucide-react";
 
 interface Props {
   query: string;
-  category: string;
   onQueryChange: (value: string) => void;
-  onCategoryChange: (value: string) => void;
   onSubmit: () => void;
   loading?: boolean;
 }
 
-export default function SearchBar({ query, category, onQueryChange, onCategoryChange, onSubmit, loading }: Props) {
+export default function SearchBar({ query, onQueryChange, onSubmit, loading }: Props) {
   return (
     <div className="toolbar">
       <div className="field grow">
@@ -20,13 +18,6 @@ export default function SearchBar({ query, category, onQueryChange, onCategoryCh
           onKeyDown={(event) => event.key === "Enter" && onSubmit()}
           placeholder="พิมพ์ชื่อสินค้า เช่น กันแดดบิโอเร 50g"
         />
-      </div>
-      <div className="field category-field">
-        <label>หมวดหมู่</label>
-        <select value={category} onChange={(event) => onCategoryChange(event.target.value)}>
-          <option value="skincare">สกินแคร์</option>
-          <option value="groceries">ของใช้และของกิน</option>
-        </select>
       </div>
       <button className="primary-button" onClick={onSubmit} disabled={loading}>
         <Search size={18} />

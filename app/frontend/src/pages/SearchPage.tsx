@@ -13,14 +13,13 @@ import { useUiStore } from "../stores/uiStore";
 export default function SearchPage() {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("กันแดดบิโอเร 50g");
-  const [category, setCategory] = useState("skincare");
   const [stores, setStores] = useState<StoreSlug[]>(["lotus", "watsons", "bigc"]);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<ProductCandidate | null>(null);
   const { viewMode, setViewMode, showToast } = useUiStore();
 
   const searchMutation = useMutation({
-    mutationFn: () => searchProducts({ query, category, stores }),
+    mutationFn: () => searchProducts({ query, stores }),
     onSuccess: setResult,
     onError: () => showToast("ค้นหาไม่สำเร็จ กรุณาตรวจสอบว่า backend เปิดอยู่", "error")
   });
@@ -59,9 +58,7 @@ export default function SearchPage() {
 
       <SearchBar
         query={query}
-        category={category}
         onQueryChange={setQuery}
-        onCategoryChange={setCategory}
         onSubmit={() => searchMutation.mutate()}
         loading={searchMutation.isPending}
       />
