@@ -14,6 +14,9 @@ def test_lotus_title_from_product_url_removes_item_code_and_formats_size():
 async def test_lotus_sitemap_search_uses_cached_real_catalog(monkeypatch):
     adapter = LotusAdapter()
 
+    async def fake_live_search(*args, **kwargs):
+        return []
+
     async def fake_catalog():
         return [
             type(
@@ -36,6 +39,7 @@ async def test_lotus_sitemap_search_uses_cached_real_catalog(monkeypatch):
             )(),
         ]
 
+    monkeypatch.setattr("app.adapters.lotus.scrape_search_page", fake_live_search)
     monkeypatch.setattr(adapter, "_catalog_products", fake_catalog)
 
     rows = await adapter.search_products("vaslene body washer cream")

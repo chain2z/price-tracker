@@ -2,6 +2,8 @@ import re
 import unicodedata
 
 
+THAI_TEXT_RE = re.compile(r"[\u0e00-\u0e7f]")
+
 MARKETING_FILLER = [
     "โปรโมชั่น",
     "โปร",
@@ -30,14 +32,20 @@ SEARCH_TERM_ALIASES = {
     "body washer": "body wash",
     "washer": "wash",
     "shower cream": "body wash",
-    "ครีมอาบน้ํา": "ครีมอาบน้ำ",
+    "shower gel": "body wash",
+    "ครีมอาบน้ํา": "body wash",
+    "ครีมอาบน้ำ": "body wash",
+    "บอดี้วอช": "body wash",
+    "บอดี้ วอช": "body wash",
+    "สบู่เหลว": "body wash",
+    "เจลอาบน้ำ": "body wash",
 }
 
 
 def normalize_text(value: str | None) -> str:
     if not value:
         return ""
-    text = unicodedata.normalize("NFKC", value).lower()
+    text = value.lower() if THAI_TEXT_RE.search(value) else unicodedata.normalize("NFKC", value).lower()
     text = text.replace("ฯ", " ").replace("ๆ", " ")
     text = re.sub(r"[|_•·]", " ", text)
     text = re.sub(r"\s+", " ", text).strip()

@@ -28,6 +28,7 @@ cd "C:\Users\chain\Project\Price tracker\app\backend"
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -e ".[test]"
+python -m playwright install chromium
 ```
 
 Frontend:
@@ -98,9 +99,9 @@ All stores implement `StoreAdapter` in `app/backend/app/adapters/base.py`:
 
 Current adapter behavior:
 
-- Lotus's: reads the public product sitemap advertised by Lotus's, searches real product URLs/titles, and marks price as unknown because the sitemap does not include price.
-- Watsons: probes the search page, detects access blocking, and falls back to mock results.
-- Big C: probes the search page, detects Cloudflare/access blocking, and falls back to mock results.
+- Lotus's: tries the live Playwright search page first for real product names, prices, images, and URLs; falls back to the public product sitemap if live search fails.
+- Big C: tries the live Playwright search page first; falls back to mock results if blocked or empty.
+- Watsons: tries the live Playwright search page first; falls back to mock results if the site returns Access Denied.
 - To force deterministic mock-only mode, run the backend with `PRICE_TRACKER_USE_MOCK_ADAPTERS=true`.
 
 Files to edit first for deeper real scraping:

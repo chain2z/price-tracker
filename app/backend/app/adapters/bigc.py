@@ -1,26 +1,25 @@
-from urllib.parse import quote_plus
-
-import httpx
-
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
+from app.adapters.browser_search import SearchPageConfig, scrape_search_page
+
+
+BIGC_SEARCH_CONFIG = SearchPageConfig(
+    store_slug="bigc",
+    store_name="Big C Thailand",
+    url_template="https://www.bigc.co.th/search?q={query}",
+    source_label="bigc_playwright_search",
+    product_link_selectors=('a[href*="/product/"]',),
+    scrolls=3,
+    wait_ms=5_000,
+    max_raw_candidates=24,
+)
 
 
 class BigCAdapter(StoreAdapter):
     slug = "bigc"
     name = "Big C Thailand"
 
-    async def _probe_search_access(self, query: str) -> None:
-        url = f"https://www.bigc.co.th/search?q={quote_plus(query)}"
-        headers = {"User-Agent": "Mozilla/5.0 PriceTracker/0.1"}
-        async with httpx.AsyncClient(headers=headers, timeout=10.0, verify=False, follow_redirects=True) as client:
-            response = await client.get(url)
-        if response.status_code in {401, 403, 429} or "Just a moment" in response.text or "cloudflare" in response.text.lower():
-            raise AdapterNotImplementedError("Big C blocks normal server-side search requests, so the app is using mock fallback data.")
-        raise AdapterNotImplementedError("Big C returned a page shape that needs a store-specific parser before prices can be trusted.")
-
     async def search_products(self, query: str, category: str | None = None, location: LocationContext | None = None) -> list[ProductCandidateRaw]:
-        await self._probe_search_access(query)
-        return []
+        return await scrape_search_page(query, BIGC_SEARCH_CONFIG, limit=3)
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
         raise AdapterNotImplementedError("Big C product detail parsing is not implemented yet.")

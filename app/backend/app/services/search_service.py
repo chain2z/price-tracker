@@ -65,17 +65,18 @@ async def _search_one_store(adapter, query: str, category: str | None, location)
         return adapter.slug, [], StoreStatus(status="unknown_error", message=str(exc))
 
 
-async def search_products(session: Session, query: str, category: str | None, stores: list[str]) -> SearchResponse:
+async def search_products(session: Session, query: str, category: str | None, stores: list[str], storage_query: str | None = None) -> SearchResponse:
     settings = get_settings()
     normalized = normalize_text(query)
     store_list = [slug for slug in stores if slug]
-    cache_key = json.dumps({"query": normalized, "category": category, "stores": sorted(store_list)}, ensure_ascii=False)
+    cache_key = json.dumps({"query": normalized, "category": category, "stores": sorted(store_list)})
     now = datetime.now(timezone.utc)
     cached = _SEARCH_CACHE.get(cache_key)
     if cached and cached.expires_at > now:
         return cached.response
 
-    search_session = SearchSession(query=query, normalized_query=normalized, category=category)
+    safe_query = storage_query or query
+    search_session = SearchSession(query=safe_query, normalized_query=normalized, category=category)
     session.add(search_session)
     session.commit()
     session.refresh(search_session)
@@ -121,7 +122,7 @@ async def search_products(session: Session, query: str, category: str | None, st
                 availability=item.raw.availability,
                 match_score=item.match_score,
                 match_reason=item.match_reason,
-                raw_payload_json=json.dumps(item.raw.raw_payload, ensure_ascii=False),
+                raw_payload_json=json.dumps(item.raw.raw_payload),
                 fetched_at=item.raw.fetched_at,
             )
             session.add(candidate)
@@ -136,7 +137,7 @@ async def search_products(session: Session, query: str, category: str | None, st
 
     response = SearchResponse(
         sessionId=search_session.id or 0,
-        query=query,
+        query=safe_query,
         resultsByStore=results_by_store,
         storeStatuses=statuses,
     )

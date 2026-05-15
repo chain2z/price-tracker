@@ -59,13 +59,16 @@ def _reason(name_score: float, size_score: float, query_size: ParsedSize | None,
 def score_candidate(query: str, candidate: ProductCandidateRaw, category: str | None = None) -> ScoredCandidate:
     normalized_query = normalize_text(query)
     normalized_title = normalize_text(candidate.title)
+    scoring_text = candidate.raw_payload.get("matching_text") if isinstance(candidate.raw_payload, dict) else None
+    scoring_text = scoring_text or candidate.title
+    normalized_scoring_text = normalize_text(scoring_text)
     query_size = parse_size(query)
-    candidate_size = parse_size(candidate.size_text or candidate.title)
+    candidate_size = parse_size(candidate.size_text or scoring_text)
     query_brand = detect_brand(query)
-    name_score = fuzz.token_set_ratio(normalized_query, normalized_title)
-    brand_score = _brand_score(query_brand, candidate.brand, candidate.title)
+    name_score = fuzz.token_set_ratio(normalized_query, normalized_scoring_text)
+    brand_score = _brand_score(query_brand, candidate.brand, scoring_text)
     size_score = _size_score(query_size, candidate_size)
-    keyword_score = _keyword_overlap(query, candidate.title)
+    keyword_score = _keyword_overlap(query, scoring_text)
     category_score = 100 if category and candidate.category == category else 60 if category else 75
     weighted = (
         name_score * 0.45
@@ -84,11 +87,13 @@ def score_candidate(query: str, candidate: ProductCandidateRaw, category: str | 
 
 
 def _has_search_relevance(query: str, scored: ScoredCandidate) -> bool:
+    scoring_text = scored.raw.raw_payload.get("matching_text") if isinstance(scored.raw.raw_payload, dict) else None
+    scoring_text = scoring_text or scored.raw.title
     query_brand = detect_brand(query)
-    candidate_brand = scored.raw.brand or detect_brand(scored.raw.title)
+    candidate_brand = scored.raw.brand or detect_brand(scoring_text)
     if query_brand and candidate_brand == query_brand:
         return True
-    if _keyword_overlap(query, scored.raw.title) > 0:
+    if _keyword_overlap(query, scoring_text) > 0:
         return True
     if scored.match_score >= 45:
         return True

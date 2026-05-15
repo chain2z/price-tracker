@@ -11,6 +11,7 @@ import httpx
 from rapidfuzz import fuzz
 
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
+from app.adapters.browser_search import SearchPageConfig, scrape_search_page
 from app.utils.size_parser import parse_size
 from app.utils.text_normalization import detect_brand, keyword_set, normalize_text
 from app.utils.time import utc_now
@@ -21,6 +22,16 @@ SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 PRODUCT_SITEMAP_MARKER = "sitemap-products"
 CACHE_TTL = timedelta(hours=12)
 CACHE_PATH = Path(__file__).resolve().parents[2] / ".cache" / "lotus_products.json"
+LOTUS_SEARCH_CONFIG = SearchPageConfig(
+    store_slug="lotus",
+    store_name="Lotus's",
+    url_template="https://www.lotuss.com/th/search/{query}?sort=relevance:DESC",
+    source_label="lotus_playwright_search",
+    product_link_selectors=('a[href*="/th/product/"]', 'a[href*="/product/"]'),
+    scrolls=3,
+    wait_ms=4_000,
+    max_raw_candidates=36,
+)
 
 
 @dataclass(frozen=True)
@@ -48,7 +59,10 @@ def title_from_product_url(product_url: str) -> str:
     title = re.sub(r"\buv\b", "UV", title, flags=re.IGNORECASE)
     title = re.sub(r"\bspf\b", "SPF", title, flags=re.IGNORECASE)
     title = re.sub(r"\bpa\b", "PA", title, flags=re.IGNORECASE)
-    title = title.title().replace("Uv", "UV").replace("Spf", "SPF").replace("Pa", "PA")
+    title = title.title()
+    title = re.sub(r"\bUv\b", "UV", title)
+    title = re.sub(r"\bSpf\b", "SPF", title)
+    title = re.sub(r"\bPa\b", "PA", title)
     return re.sub(r"(\d+(?:\.\d+)?)\s*(Ml|G|Kg|L)\b", lambda match: f"{match.group(1)}{match.group(2).lower()}", title)
 
 
@@ -199,6 +213,13 @@ class LotusAdapter(StoreAdapter):
         )
 
     async def search_products(self, query: str, category: str | None = None, location: LocationContext | None = None) -> list[ProductCandidateRaw]:
+        try:
+            live_rows = await scrape_search_page(query, LOTUS_SEARCH_CONFIG, limit=3)
+            if live_rows:
+                return live_rows
+        except Exception:
+            pass
+
         products = await self._catalog_products()
         scored = [
             (_score_catalog_product(query, product), product)
@@ -210,7 +231,7 @@ class LotusAdapter(StoreAdapter):
             if _should_keep_product(query, product, score)
         ]
         matches.sort(key=lambda item: item[0], reverse=True)
-        return [self._to_raw_candidate(product) for _, product in matches[:30]]
+        return [self._to_raw_candidate(product) for _, product in matches[:3]]
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
         for product in await self._catalog_products():

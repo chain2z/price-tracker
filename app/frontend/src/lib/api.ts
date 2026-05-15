@@ -10,6 +10,10 @@ import type {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
 
+function jsonBody(value: unknown): string {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     headers: {
@@ -28,7 +32,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export function searchProducts(input: { query: string; category?: string; stores: StoreSlug[] }) {
   return request<SearchResponse>("/api/search", {
     method: "POST",
-    body: JSON.stringify(input)
+    body: jsonBody({ ...input, query: encodeURIComponent(input.query) })
   });
 }
 
@@ -39,14 +43,14 @@ export function getWatchlist() {
 export function addToWatchlist(input: { candidateId: number; targetPrice?: number | null; notifyWhenBelowTarget: boolean }) {
   return request<WatchlistItem>("/api/watchlist", {
     method: "POST",
-    body: JSON.stringify(input)
+    body: jsonBody(input)
   });
 }
 
 export function updateWatchlistItem(id: number, input: { targetPrice?: number | null; notifyWhenBelowTarget?: boolean; isActive?: boolean }) {
   return request<WatchlistItem>(`/api/watchlist/${id}`, {
     method: "PATCH",
-    body: JSON.stringify(input)
+    body: jsonBody(input)
   });
 }
 
@@ -69,7 +73,7 @@ export function getSettings() {
 export function updateSettings(settings: Partial<AppSettings>) {
   return request<AppSettings>("/api/settings", {
     method: "PATCH",
-    body: JSON.stringify({ settings })
+    body: jsonBody({ settings })
   });
 }
 
