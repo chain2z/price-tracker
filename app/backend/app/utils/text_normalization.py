@@ -21,6 +21,7 @@ BRAND_ALIASES = {
     "biore": ["บิโอเร", "biore"],
     "l'oreal": ["ลอรีอัล", "loreal", "l'oreal"],
     "garnier": ["การ์นิเย่", "garnier"],
+    "vaseline": ["วาสลีน", "vaseline"],
 }
 
 

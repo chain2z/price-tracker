@@ -83,6 +83,19 @@ def score_candidate(query: str, candidate: ProductCandidateRaw, category: str | 
     )
 
 
+def _has_search_relevance(query: str, scored: ScoredCandidate) -> bool:
+    query_brand = detect_brand(query)
+    candidate_brand = scored.raw.brand or detect_brand(scored.raw.title)
+    if query_brand and candidate_brand == query_brand:
+        return True
+    if _keyword_overlap(query, scored.raw.title) > 0:
+        return True
+    if scored.match_score >= 45:
+        return True
+    return False
+
+
 def score_and_sort_candidates(query: str, candidates: list[ProductCandidateRaw], category: str | None = None, limit: int = 3) -> list[ScoredCandidate]:
     scored = [score_candidate(query, candidate, category) for candidate in candidates]
-    return sorted(scored, key=lambda item: item.match_score, reverse=True)[:limit]
+    relevant = [item for item in scored if _has_search_relevance(query, item)]
+    return sorted(relevant, key=lambda item: item.match_score, reverse=True)[:limit]
