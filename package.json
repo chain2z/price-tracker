@@ -1,0 +1,12 @@
+{
+  "name": "price-tracker",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev:frontend": "npm --prefix app/frontend run dev",
+    "build:frontend": "npm --prefix app/frontend run build",
+    "dev:backend": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir app/backend",
+    "test:backend": "python -m pytest app/backend/tests",
+    "tauri": "npm --prefix app/frontend run tauri"
+  }
+}

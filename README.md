@@ -1,0 +1,129 @@
+# Price Tracker
+
+Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, and Big C. This MVP runs locally, stores data in SQLite, and uses mock store adapters by default.
+
+## Current Status
+
+- Frontend: Tauri scaffold + React + TypeScript + Tailwind CSS + TanStack Query + Zustand + Recharts.
+- Backend: FastAPI + SQLite + SQLModel.
+- Store data: mock adapters only.
+- Notifications: frontend toast messages while the app/backend are open.
+- No login, no cloud backend, no paid services.
+
+## Architecture
+
+```text
+app/frontend   React UI and Tauri shell
+app/backend    FastAPI API, SQLite models, services, mock/real adapter boundary
+```
+
+The frontend talks to `http://127.0.0.1:8000`. The backend initializes `app/backend/price_tracker.db` on startup and seeds store/settings rows.
+
+## Install
+
+Backend:
+
+```powershell
+cd "C:\Users\chain\Project\Price tracker\app\backend"
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[test]"
+```
+
+Frontend:
+
+```powershell
+cd "C:\Users\chain\Project\Price tracker\app\frontend"
+npm install
+```
+
+Tauri desktop builds require Rust/Cargo. Install Rust from:
+
+```text
+https://www.rust-lang.org/tools/install
+```
+
+## Run
+
+Backend:
+
+```powershell
+cd "C:\Users\chain\Project\Price tracker\app\backend"
+.\.venv\Scripts\Activate.ps1
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+Frontend web dev shell:
+
+```powershell
+cd "C:\Users\chain\Project\Price tracker\app\frontend"
+npm run dev
+```
+
+Tauri shell after Rust is installed:
+
+```powershell
+cd "C:\Users\chain\Project\Price tracker\app\frontend"
+npm run tauri dev
+```
+
+Seed/reset default rows:
+
+```powershell
+cd "C:\Users\chain\Project\Price tracker\app\backend"
+python -m app.seed
+```
+
+## API Endpoints
+
+- `GET /health`
+- `POST /api/search`
+- `GET /api/watchlist`
+- `POST /api/watchlist`
+- `PATCH /api/watchlist/{id}`
+- `DELETE /api/watchlist/{id}`
+- `POST /api/watchlist/refresh`
+- `GET /api/watchlist/{id}/price-history`
+- `GET /api/settings`
+- `PATCH /api/settings`
+- `GET /api/stores`
+
+## Store Adapter Design
+
+All stores implement `StoreAdapter` in `app/backend/app/adapters/base.py`:
+
+- `search_products(query, category=None, location=None)`
+- `fetch_product_detail(product_url, location=None)`
+- `fetch_price(product_url, location=None)`
+
+Files to edit first for real scraping:
+
+- `app/backend/app/adapters/lotus.py`
+- `app/backend/app/adapters/watsons.py`
+- `app/backend/app/adapters/bigc.py`
+- `app/backend/app/adapters/__init__.py` to switch from mock adapters to real adapters when ready.
+
+Real scraping requires inspecting each store website/API and respecting terms of service. Price, stock, delivery fee, and membership price may vary by location, promotion, and time.
+
+## MVP Limitations
+
+- First version uses mock adapters.
+- Local notifications only work while the app is open.
+- No background refresh when the app is completely closed.
+- Approximate location is manually entered and not based on a paid IP geolocation API.
+- Tauri packaging needs Rust/Cargo installed locally.
+
+## Verification
+
+```powershell
+cd "C:\Users\chain\Project\Price tracker"
+npm run build:frontend
+npm run test:backend
+```
+
+## Future Roadmap
+
+- Implement real store adapters with per-store strategy and parser tests.
+- Add Tauri-native notifications as an optional wrapper around toast notifications.
+- Add import/export for watchlist data.
+- Add richer price history filters and more store categories.

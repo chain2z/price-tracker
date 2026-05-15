@@ -1,0 +1,88 @@
+from dataclasses import dataclass
+from rapidfuzz import fuzz
+
+from app.adapters.base import ProductCandidateRaw
+from app.utils.size_parser import ParsedSize, parse_size
+from app.utils.text_normalization import detect_brand, keyword_set, normalize_text
+
+
+@dataclass
+class ScoredCandidate:
+    raw: ProductCandidateRaw
+    normalized_title: str
+    size: ParsedSize | None
+    match_score: float
+    match_reason: str
+
+
+def _brand_score(query_brand: str | None, candidate_brand: str | None, title: str) -> float:
+    detected = candidate_brand or detect_brand(title)
+    if not query_brand and not detected:
+        return 50
+    if query_brand and detected and query_brand == detected:
+        return 100
+    if query_brand and detected:
+        return fuzz.ratio(query_brand, detected)
+    return 30
+
+
+def _size_score(query_size: ParsedSize | None, candidate_size: ParsedSize | None) -> float:
+    if not query_size:
+        return 70
+    if not candidate_size:
+        return 35
+    if query_size.size_unit != candidate_size.size_unit:
+        return 20
+    diff = abs(query_size.size_value - candidate_size.size_value)
+    if diff == 0:
+        return 100
+    tolerance = max(query_size.size_value * 0.15, 1)
+    return max(0, 100 - (diff / tolerance) * 60)
+
+
+def _keyword_overlap(query: str, title: str) -> float:
+    q = keyword_set(query)
+    t = keyword_set(title)
+    if not q:
+        return 0
+    return len(q & t) / len(q) * 100
+
+
+def _reason(name_score: float, size_score: float, query_size: ParsedSize | None, overall_score: float) -> str:
+    if (name_score >= 75 or overall_score >= 78) and (not query_size or size_score >= 90):
+        return "ชื่อสินค้าใกล้เคียงมาก และขนาดตรงกัน"
+    if name_score >= 60 and query_size and size_score < 80:
+        return "ชื่อสินค้าใกล้เคียง แต่ขนาดต่างจากที่ค้นหา"
+    return "พบสินค้าที่เกี่ยวข้อง แต่ความมั่นใจยังไม่สูง"
+
+
+def score_candidate(query: str, candidate: ProductCandidateRaw, category: str | None = None) -> ScoredCandidate:
+    normalized_query = normalize_text(query)
+    normalized_title = normalize_text(candidate.title)
+    query_size = parse_size(query)
+    candidate_size = parse_size(candidate.size_text or candidate.title)
+    query_brand = detect_brand(query)
+    name_score = fuzz.token_set_ratio(normalized_query, normalized_title)
+    brand_score = _brand_score(query_brand, candidate.brand, candidate.title)
+    size_score = _size_score(query_size, candidate_size)
+    keyword_score = _keyword_overlap(query, candidate.title)
+    category_score = 100 if category and candidate.category == category else 60 if category else 75
+    weighted = (
+        name_score * 0.45
+        + brand_score * 0.20
+        + size_score * 0.20
+        + keyword_score * 0.10
+        + category_score * 0.05
+    )
+    return ScoredCandidate(
+        raw=candidate,
+        normalized_title=normalized_title,
+        size=candidate_size,
+        match_score=round(weighted, 2),
+        match_reason=_reason(name_score, size_score, query_size, weighted),
+    )
+
+
+def score_and_sort_candidates(query: str, candidates: list[ProductCandidateRaw], category: str | None = None, limit: int = 3) -> list[ScoredCandidate]:
+    scored = [score_candidate(query, candidate, category) for candidate in candidates]
+    return sorted(scored, key=lambda item: item.match_score, reverse=True)[:limit]

@@ -1,0 +1,28 @@
+export function formatBaht(value?: number | null): string {
+  if (value === null || value === undefined) return "ไม่ทราบ";
+  return new Intl.NumberFormat("th-TH", {
+    style: "currency",
+    currency: "THB",
+    maximumFractionDigits: 0
+  }).format(value);
+}
+
+export function formatDateTime(value?: string | null): string {
+  if (!value) return "-";
+  return new Intl.DateTimeFormat("th-TH", {
+    dateStyle: "medium",
+    timeStyle: "short"
+  }).format(new Date(value));
+}
+
+export function availabilityLabel(value: string): string {
+  if (value === "in_stock") return "มีสินค้า";
+  if (value === "out_of_stock") return "สินค้าหมด";
+  return "ไม่ทราบสถานะ";
+}
+
+export function deliveryLabel(value?: number | null, status?: string): string {
+  if (status === "not_supported") return "ร้านค้านี้ไม่รองรับข้อมูลค่าส่ง";
+  if (value === null || value === undefined) return "ไม่ทราบค่าจัดส่ง";
+  return formatBaht(value);
+}

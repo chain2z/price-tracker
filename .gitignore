@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.vite/
+.venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.egg-info/
+*.db
+app/backend/price_tracker.db
+app/frontend/src-tauri/target/
+.env
+.env.local

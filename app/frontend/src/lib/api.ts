@@ -1,0 +1,78 @@
+import type {
+  AppSettings,
+  PriceSnapshot,
+  RefreshResponse,
+  SearchResponse,
+  StoreInfo,
+  StoreSlug,
+  WatchlistItem
+} from "./types";
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {})
+    },
+    ...init
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(detail || "เกิดข้อผิดพลาดจากเซิร์ฟเวอร์");
+  }
+  return response.json() as Promise<T>;
+}
+
+export function searchProducts(input: { query: string; category?: string; stores: StoreSlug[] }) {
+  return request<SearchResponse>("/api/search", {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export function getWatchlist() {
+  return request<WatchlistItem[]>("/api/watchlist");
+}
+
+export function addToWatchlist(input: { candidateId: number; targetPrice?: number | null; notifyWhenBelowTarget: boolean }) {
+  return request<WatchlistItem>("/api/watchlist", {
+    method: "POST",
+    body: JSON.stringify(input)
+  });
+}
+
+export function updateWatchlistItem(id: number, input: { targetPrice?: number | null; notifyWhenBelowTarget?: boolean; isActive?: boolean }) {
+  return request<WatchlistItem>(`/api/watchlist/${id}`, {
+    method: "PATCH",
+    body: JSON.stringify(input)
+  });
+}
+
+export function deleteWatchlistItem(id: number) {
+  return request<{ ok: boolean }>(`/api/watchlist/${id}`, { method: "DELETE" });
+}
+
+export function refreshWatchlist() {
+  return request<RefreshResponse>("/api/watchlist/refresh", { method: "POST" });
+}
+
+export function getPriceHistory(id: number) {
+  return request<PriceSnapshot[]>(`/api/watchlist/${id}/price-history`);
+}
+
+export function getSettings() {
+  return request<AppSettings>("/api/settings");
+}
+
+export function updateSettings(settings: Partial<AppSettings>) {
+  return request<AppSettings>("/api/settings", {
+    method: "PATCH",
+    body: JSON.stringify({ settings })
+  });
+}
+
+export function getStores() {
+  return request<StoreInfo[]>("/api/stores");
+}

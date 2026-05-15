@@ -1,0 +1,141 @@
+import asyncio
+import json
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+
+from sqlmodel import Session, select
+
+from app.adapters import get_mock_adapters
+from app.adapters.base import AdapterNotImplementedError, ProductCandidateRaw
+from app.config import get_settings
+from app.models import ProductCandidate, SearchSession, Store
+from app.schemas import ProductCandidateOut, SearchResponse, StoreStatus
+from app.services.location_service import get_location_context
+from app.services.matching_service import score_and_sort_candidates
+from app.utils.time import utc_now
+from app.utils.text_normalization import normalize_text
+
+
+@dataclass
+class CacheEntry:
+    expires_at: datetime
+    response: SearchResponse
+
+
+_SEARCH_CACHE: dict[str, CacheEntry] = {}
+
+
+def _candidate_out(candidate: ProductCandidate, store_name: str) -> ProductCandidateOut:
+    return ProductCandidateOut(
+        id=candidate.id or 0,
+        storeSlug=candidate.store_slug,
+        storeName=store_name,
+        title=candidate.title,
+        brand=candidate.brand,
+        sizeText=candidate.size_text,
+        productUrl=candidate.product_url,
+        imageUrl=candidate.image_url,
+        currentPrice=candidate.current_price,
+        originalPrice=candidate.original_price,
+        promotionPrice=candidate.promotion_price,
+        memberPrice=candidate.member_price,
+        discountText=candidate.discount_text,
+        deliveryFee=candidate.delivery_fee,
+        deliveryFeeStatus=candidate.delivery_fee_status,
+        availability=candidate.availability,
+        matchScore=candidate.match_score,
+        matchReason=candidate.match_reason,
+        fetchedAt=candidate.fetched_at,
+    )
+
+
+async def _search_one_store(adapter, query: str, category: str | None, location) -> tuple[str, list[ProductCandidateRaw], StoreStatus]:
+    settings = get_settings()
+    try:
+        rows = await asyncio.wait_for(adapter.search_products(query, category, location), timeout=settings.per_store_timeout_seconds)
+        return adapter.slug, rows, StoreStatus(status="success")
+    except asyncio.TimeoutError:
+        return adapter.slug, [], StoreStatus(status="timeout", message="ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด")
+    except AdapterNotImplementedError:
+        return adapter.slug, [], StoreStatus(status="adapter_not_implemented", message="ยังไม่ได้เชื่อมต่อร้านค้าจริง")
+    except Exception as exc:
+        return adapter.slug, [], StoreStatus(status="unknown_error", message=str(exc))
+
+
+async def search_products(session: Session, query: str, category: str | None, stores: list[str]) -> SearchResponse:
+    settings = get_settings()
+    normalized = normalize_text(query)
+    store_list = [slug for slug in stores if slug]
+    cache_key = json.dumps({"query": normalized, "category": category, "stores": sorted(store_list)}, ensure_ascii=False)
+    now = datetime.now(timezone.utc)
+    cached = _SEARCH_CACHE.get(cache_key)
+    if cached and cached.expires_at > now:
+        return cached.response
+
+    search_session = SearchSession(query=query, normalized_query=normalized, category=category)
+    session.add(search_session)
+    session.commit()
+    session.refresh(search_session)
+
+    db_stores = {store.slug: store for store in session.exec(select(Store)).all()}
+    adapters = get_mock_adapters()
+    location = get_location_context(session)
+    semaphore = asyncio.Semaphore(settings.max_concurrent_store_searches)
+
+    async def guarded(adapter):
+        async with semaphore:
+            return await _search_one_store(adapter, query, category, location)
+
+    selected_adapters = [adapters[slug] for slug in store_list if slug in adapters and db_stores.get(slug, Store(name="", slug=slug, base_url="")).enabled]
+    raw_results = await asyncio.gather(*(guarded(adapter) for adapter in selected_adapters))
+
+    results_by_store: dict[str, list[ProductCandidateOut]] = {}
+    statuses: dict[str, StoreStatus] = {}
+    for store_slug, rows, status in raw_results:
+        statuses[store_slug] = status
+        scored = score_and_sort_candidates(query, rows, category, limit=settings.max_candidates_per_store)
+        store_name = db_stores.get(store_slug).name if db_stores.get(store_slug) else store_slug
+        output: list[ProductCandidateOut] = []
+        for item in scored:
+            candidate = ProductCandidate(
+                search_session_id=search_session.id or 0,
+                store_slug=store_slug,
+                title=item.raw.title,
+                normalized_title=item.normalized_title,
+                brand=item.raw.brand,
+                size_text=item.raw.size_text,
+                size_value=item.size.size_value if item.size else None,
+                size_unit=item.size.size_unit if item.size else None,
+                product_url=item.raw.product_url,
+                image_url=item.raw.image_url,
+                current_price=item.raw.current_price,
+                original_price=item.raw.original_price,
+                promotion_price=item.raw.promotion_price,
+                member_price=item.raw.member_price,
+                discount_text=item.raw.discount_text,
+                delivery_fee=item.raw.delivery_fee,
+                delivery_fee_status=item.raw.delivery_fee_status,
+                availability=item.raw.availability,
+                match_score=item.match_score,
+                match_reason=item.match_reason,
+                raw_payload_json=json.dumps(item.raw.raw_payload, ensure_ascii=False),
+                fetched_at=item.raw.fetched_at,
+            )
+            session.add(candidate)
+            session.commit()
+            session.refresh(candidate)
+            output.append(_candidate_out(candidate, store_name))
+        results_by_store[store_slug] = output
+
+    for slug in store_list:
+        statuses.setdefault(slug, StoreStatus(status="adapter_not_found", message="ไม่พบตัวเชื่อมต่อร้านค้า"))
+        results_by_store.setdefault(slug, [])
+
+    response = SearchResponse(
+        sessionId=search_session.id or 0,
+        query=query,
+        resultsByStore=results_by_store,
+        storeStatuses=statuses,
+    )
+    _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+    return response
