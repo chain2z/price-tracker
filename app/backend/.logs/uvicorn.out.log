@@ -1,0 +1,5 @@
+INFO:     127.0.0.1:65317 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54949 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59011 - "OPTIONS /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:59011 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51157 - "POST /api/search HTTP/1.1" 200 OK

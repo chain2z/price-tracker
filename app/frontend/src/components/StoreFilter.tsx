@@ -3,7 +3,9 @@ import type { StoreSlug } from "../lib/types";
 const stores: Array<{ slug: StoreSlug; label: string }> = [
   { slug: "lotus", label: "Lotus's" },
   { slug: "watsons", label: "Watsons" },
-  { slug: "bigc", label: "Big C" }
+  { slug: "bigc", label: "Big C" },
+  { slug: "tops", label: "Tops" },
+  { slug: "konvy", label: "Konvy" }
 ];
 
 export default function StoreFilter({ selected, onChange }: { selected: StoreSlug[]; onChange: (stores: StoreSlug[]) => void }) {

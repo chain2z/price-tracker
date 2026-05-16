@@ -37,7 +37,7 @@ class StoreStatus(BaseModel):
 class SearchRequest(BaseModel):
     query: str
     category: Optional[Literal["skincare", "groceries"]] = None
-    stores: list[str] = ["lotus", "watsons", "bigc"]
+    stores: list[str] = ["lotus", "watsons", "bigc", "tops", "konvy"]
     topK: int = Field(default=3, ge=1, le=10)
 
 
@@ -154,7 +154,7 @@ class SettingsOut(BaseModel):
     province: str = ""
     postalCode: str = ""
     locationNote: str = ""
-    enabledStores: str = "lotus,watsons,bigc"
+    enabledStores: str = "lotus,watsons,bigc,tops,konvy"
 
 
 class UpdateSettingsRequest(BaseModel):

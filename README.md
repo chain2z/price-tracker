@@ -1,12 +1,12 @@
 # Price Tracker
 
-Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, and Big C. This MVP runs locally, stores data in SQLite, uses live Playwright search where available, and falls back to safe mock/catalog data when a store blocks requests.
+Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, Big C, Tops, and Konvy. This MVP runs locally, stores data in SQLite, uses live Playwright search where available, and falls back to safe mock/catalog data when a store blocks requests.
 
 ## Current Status
 
 - Frontend: Tauri scaffold + React + TypeScript + Tailwind CSS + TanStack Query + Zustand + Recharts.
 - Backend: FastAPI + SQLite + SQLModel.
-- Store data: live Playwright search for Lotus's, Big C, and best-effort Watsons, with mock/catalog fallback when blocked.
+- Store data: live Playwright search for Lotus's, Big C, Tops, Konvy, and best-effort Watsons, with mock/catalog fallback when blocked.
 - Notifications: frontend toast messages while the app/backend are open.
 - No login, no cloud backend, no paid services.
 
@@ -102,6 +102,8 @@ Current adapter behavior:
 - Lotus's: tries the live Playwright search page first for real product names, prices, images, and URLs; falls back to the public product sitemap if live search fails.
 - Big C: tries the live Playwright search page first; falls back to mock results if blocked or empty.
 - Watsons: tries the live Playwright search page first; falls back to mock results if the site returns Access Denied.
+- Tops: tries the Lotus-style rendered search page first, then retries with the Watsons-style headed/network-aware search settings before mock fallback.
+- Konvy: tries the Lotus-style rendered search page first, then retries with the Watsons-style headed/network-aware search settings before mock fallback.
 - Search result count is controlled by the frontend Top K selector and the backend `topK` request field. It defaults to 3 and is capped at 10 per store to keep scraping and caching bounded.
 - To force deterministic mock-only mode, run the backend with `PRICE_TRACKER_USE_MOCK_ADAPTERS=true`.
 
@@ -110,6 +112,8 @@ Files to edit first for deeper real scraping:
 - `app/backend/app/adapters/lotus.py`
 - `app/backend/app/adapters/watsons.py`
 - `app/backend/app/adapters/bigc.py`
+- `app/backend/app/adapters/tops.py`
+- `app/backend/app/adapters/konvy.py`
 - `app/backend/app/adapters/__init__.py` for fallback behavior and adapter selection.
 
 Real scraping requires inspecting each store website/API and respecting terms of service. Price, stock, delivery fee, and membership price may vary by location, promotion, and time.

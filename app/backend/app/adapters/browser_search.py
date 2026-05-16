@@ -37,6 +37,7 @@ class SearchPageConfig:
     url_template: str
     source_label: str
     product_link_selectors: tuple[str, ...] = ('a[href*="/product/"]', 'a[href*="/p/"]')
+    product_url_pattern: str | None = None
     scrolls: int = 3
     wait_ms: int = 4_000
     final_wait_ms: int = 0
@@ -276,6 +277,9 @@ def normalize_product_name(raw_name: str, raw_text: str) -> str:
     if not name or len(name) < 5:
         name = raw_text
 
+    name = re.sub(r"\b\d(?:\.\d)?\s*/\s*5(?:\.0)?\b", " ", name)
+    name = re.sub(r"\s+-\d{1,2}%", " ", name)
+    name = re.sub(r"\u0e3f\s*[0-9,]+(?:\.\d{1,2})?", " ", name)
     name = re.sub(r"฿\s*[0-9,]+(?:\.\d{1,2})?", " ", name)
     name = re.sub(r"[0-9,]+(?:\.\d{1,2})?\s*บาท", " ", name)
     for word in NOISE_WORDS:
@@ -374,12 +378,16 @@ def _scrape_search_page_sync(query: str, config: SearchPageConfig, limit: int = 
         if debug:
             print(f"[scraper:{config.store_slug}] {message}", flush=True)
 
+    launch_args = ["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"]
+    if not config.headless:
+        launch_args.extend(["--window-position=-32000,-32000", "--window-size=1280,900"])
+
     log_debug("starting playwright")
     with sync_playwright() as playwright:
         log_debug("launching browser")
         browser = playwright.chromium.launch(
             headless=config.headless,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"],
+            args=launch_args,
         )
         context_kwargs: dict[str, Any] = {
             "viewport": {"width": 1440, "height": 1400},
@@ -414,7 +422,10 @@ def _scrape_search_page_sync(query: str, config: SearchPageConfig, limit: int = 
             status_code = response.status if response else None
             log_debug(f"goto status {status_code}; wait {config.wait_ms}ms")
             page.wait_for_timeout(config.wait_ms)
-            body_text = page.locator("body").inner_text(timeout=5_000)
+            try:
+                body_text = page.locator("body").inner_text(timeout=5_000)
+            except Exception:
+                body_text = ""
             log_debug("body text read")
             if status_code in {401, 403, 429} or "Access Denied" in body_text or "Just a moment" in body_text:
                 raise AdapterNotImplementedError(f"{config.store_name} blocked browser search with status {status_code}.")
@@ -431,6 +442,23 @@ def _scrape_search_page_sync(query: str, config: SearchPageConfig, limit: int = 
                 page.wait_for_selector(selector, timeout=12_000)
             except PlaywrightTimeoutError:
                 pass
+            if config.product_url_pattern:
+                try:
+                    page.wait_for_function(
+                        """
+                        ({ selector, productUrlPattern }) => {
+                            const productRegex = new RegExp(productUrlPattern, "i");
+                            return Array.from(document.querySelectorAll(selector)).some((anchor) => {
+                                const href = anchor.href || anchor.getAttribute("href") || "";
+                                return productRegex.test(href);
+                            });
+                        }
+                        """,
+                        arg={"selector": selector, "productUrlPattern": config.product_url_pattern},
+                        timeout=12_000,
+                    )
+                except PlaywrightTimeoutError:
+                    pass
 
             for _ in range(config.scrolls):
                 log_debug("scroll")
@@ -483,7 +511,7 @@ def _scrape_search_page_sync(query: str, config: SearchPageConfig, limit: int = 
             log_debug("evaluating dom")
             raw_items = page.evaluate(
                 """
-                ({ selector, excludedSelector, excludeFixedOverlays, maxItems, searchUrl, liveQuery }) => {
+                ({ selector, productUrlPattern, excludedSelector, excludeFixedOverlays, maxItems, searchUrl, liveQuery }) => {
                     function text(el) {
                         return (el && (el.innerText || el.textContent) || "").replace(/\\s+/g, " ").trim();
                     }
@@ -516,20 +544,23 @@ def _scrape_search_page_sync(query: str, config: SearchPageConfig, limit: int = 
                             current = current.parentElement;
                             const t = text(current);
                             const hasPrice = /฿|บาท/.test(t);
+                            const hasUsablePrice = /\\u0e3f|\\u0e1a\\u0e32\\u0e17/.test(t) || hasPrice;
                             const hasImg = !!current.querySelector("img");
                             const productLinks = current.querySelectorAll(selector).length;
-                            if (hasImg && (hasPrice || productLinks >= 1) && t.length >= 10) {
+                            if ((hasImg || productLinks >= 2) && (hasUsablePrice || productLinks >= 1) && t.length >= 10) {
                                 best = current;
-                                if (hasPrice) break;
+                                if (hasUsablePrice) break;
                             }
                         }
                         return best;
                     }
                     const anchors = Array.from(document.querySelectorAll(selector));
+                    const productRegex = productUrlPattern ? new RegExp(productUrlPattern, "i") : null;
                     const map = new Map();
                     for (const a of anchors) {
                         const href = a.href || a.getAttribute("href") || "";
                         if (!href) continue;
+                        if (productRegex && !productRegex.test(href)) continue;
                         if (hasExcludedAncestor(a)) continue;
                         const card = pickCard(a);
                         const img = card.querySelector("img") || a.querySelector("img");
@@ -551,11 +582,31 @@ def _scrape_search_page_sync(query: str, config: SearchPageConfig, limit: int = 
                         });
                         if (map.size >= maxItems) break;
                     }
+                    if (map.size === 0 && productRegex) {
+                        for (const a of anchors) {
+                            const href = a.href || a.getAttribute("href") || "";
+                            if (!href || !productRegex.test(href)) continue;
+                            const card = pickCard(a);
+                            const img = card.querySelector("img") || a.querySelector("img");
+                            const rawName = text(a) || (img ? img.getAttribute("alt") || "" : "") || text(card);
+                            const imageUrl = img ? (img.currentSrc || img.src || img.getAttribute("data-src") || "") : "";
+                            map.set(href, {
+                                product_url: href,
+                                image_url: imageUrl,
+                                raw_name: rawName,
+                                raw_text: text(card) || rawName,
+                                search_url: searchUrl,
+                                live_query: liveQuery,
+                            });
+                            if (map.size >= maxItems) break;
+                        }
+                    }
                     return Array.from(map.values());
                 }
                 """,
                 {
                     "selector": selector,
+                    "productUrlPattern": config.product_url_pattern,
                     "excludedSelector": excluded_selector,
                     "excludeFixedOverlays": config.exclude_fixed_overlays,
                     "maxItems": config.max_raw_candidates,
@@ -563,6 +614,54 @@ def _scrape_search_page_sync(query: str, config: SearchPageConfig, limit: int = 
                     "liveQuery": live_query,
                 },
             )
+            if not raw_items and config.product_url_pattern:
+                raw_items = page.evaluate(
+                    """
+                    ({ selector, productUrlPattern, maxItems, searchUrl, liveQuery }) => {
+                        function text(el) {
+                            return (el && (el.innerText || el.textContent) || "").replace(/\\s+/g, " ").trim();
+                        }
+                        function pickCard(a) {
+                            let current = a;
+                            let best = a;
+                            for (let i = 0; i < 7; i++) {
+                                if (!current || !current.parentElement) break;
+                                current = current.parentElement;
+                                if (text(current).length >= 10) best = current;
+                            }
+                            return best;
+                        }
+                        const productRegex = new RegExp(productUrlPattern, "i");
+                        const rows = [];
+                        const seen = new Set();
+                        for (const a of Array.from(document.querySelectorAll(selector))) {
+                            const href = a.href || a.getAttribute("href") || "";
+                            if (!href || seen.has(href) || !productRegex.test(href)) continue;
+                            seen.add(href);
+                            const card = pickCard(a);
+                            const img = card.querySelector("img") || a.querySelector("img");
+                            const rawName = text(a) || (img ? img.getAttribute("alt") || "" : "") || text(card);
+                            rows.push({
+                                product_url: href,
+                                image_url: img ? (img.currentSrc || img.src || img.getAttribute("data-src") || "") : "",
+                                raw_name: rawName,
+                                raw_text: text(card) || rawName,
+                                search_url: searchUrl,
+                                live_query: liveQuery,
+                            });
+                            if (rows.length >= maxItems) break;
+                        }
+                        return rows;
+                    }
+                    """,
+                    {
+                        "selector": selector,
+                        "productUrlPattern": config.product_url_pattern,
+                        "maxItems": config.max_raw_candidates,
+                        "searchUrl": search_url,
+                        "liveQuery": live_query,
+                    },
+                )
         finally:
             log_debug("closing browser")
             browser.close()
@@ -587,11 +686,14 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
     raw_items: list[dict[str, str]] = []
     json_candidates: list[ProductCandidateRaw] = []
     json_responses: list[tuple[str, Any]] = []
+    launch_args = ["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"]
+    if not config.headless:
+        launch_args.extend(["--window-position=-32000,-32000", "--window-size=1280,900"])
 
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(
             headless=config.headless,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"],
+            args=launch_args,
         )
         context_kwargs: dict[str, Any] = {
             "viewport": {"width": 1440, "height": 1400},
@@ -626,7 +728,10 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
             response = await page.goto(search_url, wait_until="domcontentloaded", timeout=config.page_timeout_ms)
             status_code = response.status if response else None
             await page.wait_for_timeout(config.wait_ms)
-            body_text = await page.locator("body").inner_text(timeout=5_000)
+            try:
+                body_text = await page.locator("body").inner_text(timeout=5_000)
+            except Exception:
+                body_text = ""
             if status_code in {401, 403, 429} or "Access Denied" in body_text or "Just a moment" in body_text:
                 raise AdapterNotImplementedError(f"{config.store_name} blocked browser search with status {status_code}.")
 
@@ -641,6 +746,23 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
                 await page.wait_for_selector(selector, timeout=12_000)
             except PlaywrightTimeoutError:
                 pass
+            if config.product_url_pattern:
+                try:
+                    await page.wait_for_function(
+                        """
+                        ({ selector, productUrlPattern }) => {
+                            const productRegex = new RegExp(productUrlPattern, "i");
+                            return Array.from(document.querySelectorAll(selector)).some((anchor) => {
+                                const href = anchor.href || anchor.getAttribute("href") || "";
+                                return productRegex.test(href);
+                            });
+                        }
+                        """,
+                        arg={"selector": selector, "productUrlPattern": config.product_url_pattern},
+                        timeout=12_000,
+                    )
+                except PlaywrightTimeoutError:
+                    pass
 
             for _ in range(config.scrolls):
                 await page.mouse.wheel(0, 2600)
@@ -654,7 +776,7 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
 
             raw_items = await page.evaluate(
                 """
-                ({ selector, excludedSelector, excludeFixedOverlays, maxItems, searchUrl, liveQuery }) => {
+                ({ selector, productUrlPattern, excludedSelector, excludeFixedOverlays, maxItems, searchUrl, liveQuery }) => {
                     function text(el) {
                         return (el && (el.innerText || el.textContent) || "").replace(/\\s+/g, " ").trim();
                     }
@@ -687,20 +809,23 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
                             current = current.parentElement;
                             const t = text(current);
                             const hasPrice = /฿|บาท/.test(t);
+                            const hasUsablePrice = /\\u0e3f|\\u0e1a\\u0e32\\u0e17/.test(t) || hasPrice;
                             const hasImg = !!current.querySelector("img");
                             const productLinks = current.querySelectorAll(selector).length;
-                            if (hasImg && (hasPrice || productLinks >= 1) && t.length >= 10) {
+                            if ((hasImg || productLinks >= 2) && (hasUsablePrice || productLinks >= 1) && t.length >= 10) {
                                 best = current;
-                                if (hasPrice) break;
+                                if (hasUsablePrice) break;
                             }
                         }
                         return best;
                     }
                     const anchors = Array.from(document.querySelectorAll(selector));
+                    const productRegex = productUrlPattern ? new RegExp(productUrlPattern, "i") : null;
                     const map = new Map();
                     for (const a of anchors) {
                         const href = a.href || a.getAttribute("href") || "";
                         if (!href) continue;
+                        if (productRegex && !productRegex.test(href)) continue;
                         if (hasExcludedAncestor(a)) continue;
                         const card = pickCard(a);
                         const img = card.querySelector("img") || a.querySelector("img");
@@ -722,11 +847,31 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
                         });
                         if (map.size >= maxItems) break;
                     }
+                    if (map.size === 0 && productRegex) {
+                        for (const a of anchors) {
+                            const href = a.href || a.getAttribute("href") || "";
+                            if (!href || !productRegex.test(href)) continue;
+                            const card = pickCard(a);
+                            const img = card.querySelector("img") || a.querySelector("img");
+                            const rawName = text(a) || (img ? img.getAttribute("alt") || "" : "") || text(card);
+                            const imageUrl = img ? (img.currentSrc || img.src || img.getAttribute("data-src") || "") : "";
+                            map.set(href, {
+                                product_url: href,
+                                image_url: imageUrl,
+                                raw_name: rawName,
+                                raw_text: text(card) || rawName,
+                                search_url: searchUrl,
+                                live_query: liveQuery,
+                            });
+                            if (map.size >= maxItems) break;
+                        }
+                    }
                     return Array.from(map.values());
                 }
                 """,
                 {
                     "selector": selector,
+                    "productUrlPattern": config.product_url_pattern,
                     "excludedSelector": excluded_selector,
                     "excludeFixedOverlays": config.exclude_fixed_overlays,
                     "maxItems": config.max_raw_candidates,
@@ -734,6 +879,54 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
                     "liveQuery": live_query,
                 },
             )
+            if not raw_items and config.product_url_pattern:
+                raw_items = await page.evaluate(
+                    """
+                    ({ selector, productUrlPattern, maxItems, searchUrl, liveQuery }) => {
+                        function text(el) {
+                            return (el && (el.innerText || el.textContent) || "").replace(/\\s+/g, " ").trim();
+                        }
+                        function pickCard(a) {
+                            let current = a;
+                            let best = a;
+                            for (let i = 0; i < 7; i++) {
+                                if (!current || !current.parentElement) break;
+                                current = current.parentElement;
+                                if (text(current).length >= 10) best = current;
+                            }
+                            return best;
+                        }
+                        const productRegex = new RegExp(productUrlPattern, "i");
+                        const rows = [];
+                        const seen = new Set();
+                        for (const a of Array.from(document.querySelectorAll(selector))) {
+                            const href = a.href || a.getAttribute("href") || "";
+                            if (!href || seen.has(href) || !productRegex.test(href)) continue;
+                            seen.add(href);
+                            const card = pickCard(a);
+                            const img = card.querySelector("img") || a.querySelector("img");
+                            const rawName = text(a) || (img ? img.getAttribute("alt") || "" : "") || text(card);
+                            rows.push({
+                                product_url: href,
+                                image_url: img ? (img.currentSrc || img.src || img.getAttribute("data-src") || "") : "",
+                                raw_name: rawName,
+                                raw_text: text(card) || rawName,
+                                search_url: searchUrl,
+                                live_query: liveQuery,
+                            });
+                            if (rows.length >= maxItems) break;
+                        }
+                        return rows;
+                    }
+                    """,
+                    {
+                        "selector": selector,
+                        "productUrlPattern": config.product_url_pattern,
+                        "maxItems": config.max_raw_candidates,
+                        "searchUrl": search_url,
+                        "liveQuery": live_query,
+                    },
+                )
         finally:
             await browser.close()
 
@@ -743,6 +936,4 @@ async def _scrape_search_page_async(query: str, config: SearchPageConfig, limit:
 
 
 async def scrape_search_page(query: str, config: SearchPageConfig, limit: int = 3) -> list[ProductCandidateRaw]:
-    if not config.headless:
-        return await _scrape_search_page_async(query, config, limit)
     return await asyncio.to_thread(_scrape_search_page_sync, query, config, limit)

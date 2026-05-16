@@ -1,4 +1,4 @@
-export type StoreSlug = "lotus" | "watsons" | "bigc";
+export type StoreSlug = "lotus" | "watsons" | "bigc" | "tops" | "konvy";
 export type ViewMode = "card" | "table";
 
 export interface ProductCandidate {

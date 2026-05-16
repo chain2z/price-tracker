@@ -15,6 +15,8 @@ DEFAULT_STORES = [
     ("Lotus's Thailand", "lotus", "https://www.lotuss.com/th"),
     ("Watsons Thailand", "watsons", "https://www.watsons.co.th"),
     ("Big C Thailand", "bigc", "https://www.bigc.co.th"),
+    ("Tops Thailand", "tops", "https://www.tops.co.th/th"),
+    ("Konvy", "konvy", "https://www.konvy.com"),
 ]
 
 DEFAULT_SETTINGS = {
@@ -26,7 +28,7 @@ DEFAULT_SETTINGS = {
     "province": "",
     "postalCode": "",
     "locationNote": "",
-    "enabledStores": "lotus,watsons,bigc",
+    "enabledStores": "lotus,watsons,bigc,tops,konvy",
 }
 
 
@@ -84,6 +86,16 @@ def init_db() -> None:
             existing = session.exec(select(Setting).where(Setting.key == key)).first()
             if not existing:
                 session.add(Setting(key=key, value=value, updated_at=utc_now()))
+            elif key == "enabledStores":
+                enabled = [slug.strip() for slug in existing.value.split(",") if slug.strip()]
+                for slug in ["tops", "konvy"]:
+                    if slug not in enabled:
+                        enabled.append(slug)
+                updated_value = ",".join(enabled)
+                if updated_value != existing.value:
+                    existing.value = updated_value
+                    existing.updated_at = utc_now()
+                    session.add(existing)
         for name, color in DEFAULT_COLLECTIONS:
             existing = session.exec(select(WatchlistCollection).where(WatchlistCollection.name == name)).first()
             if not existing:

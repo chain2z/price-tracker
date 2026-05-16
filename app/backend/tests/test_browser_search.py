@@ -66,6 +66,77 @@ def test_raw_search_item_maps_to_product_candidate():
     assert row.raw_payload["source"] == "bigc_playwright_search"
 
 
+def test_tops_url_title_maps_to_clean_english_name():
+    config = SearchPageConfig(
+        store_slug="tops",
+        store_name="Tops Thailand",
+        url_template="https://www.tops.co.th/th/search/{query}",
+        source_label="tops_playwright_search",
+    )
+    row = raw_search_item_to_candidate(
+        config,
+        {
+            "product_url": "https://www.tops.co.th/th/vaseline-body-wash-healthy-bright-400ml-pack-2-8851932434508",
+            "image_url": "https://img.example.test/product.jpg",
+            "raw_name": "วาสลีนครีมอาบน้ำเฮลธี้ไบร์ท 400มล. แพค 2",
+            "raw_text": "วาสลีนครีมอาบน้ำเฮลธี้ไบร์ท 400มล. แพค 2 ฿199.00 /แพค",
+            "search_url": "https://www.tops.co.th/th/search/vaseline%20body%20wash",
+        },
+    )
+
+    assert row is not None
+    assert row.title == "Vaseline Body Wash Healthy Bright 400ml Pack 2"
+    assert row.current_price == 199
+    assert row.size_text == "400ml"
+
+
+def test_tops_card_text_maps_price_and_keeps_url_title():
+    config = SearchPageConfig(
+        store_slug="tops",
+        store_name="Tops Thailand",
+        url_template="https://www.tops.co.th/th/search/{query}",
+        source_label="tops_playwright_search",
+    )
+    row = raw_search_item_to_candidate(
+        config,
+        {
+            "product_url": "https://www.tops.co.th/th/vaseline-body-wash-smooth-glow-425ml-8851932459754",
+            "image_url": "",
+            "raw_name": "วาสลีนครีมอาบน้ำบอดี้วอชสมูทโกลว์ 425มล. สหรัฐอเมริกา",
+            "raw_text": "เพิ่ม วาสลีนครีมอาบน้ำบอดี้วอชสมูทโกลว์ 425มล. สหรัฐอเมริกา ฿159.00 /ขวด",
+            "search_url": "https://www.tops.co.th/th/search/vaseline%20body%20wash",
+        },
+    )
+
+    assert row is not None
+    assert row.title == "Vaseline Body Wash Smooth Glow 425ml"
+    assert row.current_price == 159
+    assert row.raw_payload["source"] == "tops_playwright_search"
+
+
+def test_konvy_rating_and_discount_text_are_removed_from_title():
+    config = SearchPageConfig(
+        store_slug="konvy",
+        store_name="Konvy",
+        url_template="https://www.konvy.com/list/?title={query}",
+        source_label="konvy_playwright_search",
+    )
+    row = raw_search_item_to_candidate(
+        config,
+        {
+            "product_url": "https://www.konvy.com/vaseline/vaseline-body-wash-luminous-glow-glutaglow-10x-niacinamide-425ml-93335.html",
+            "image_url": "https://img.example.test/product.jpg",
+            "raw_name": "Vaseline Body Wash Luminous Glow Glutaglow 10X Niacinamide 425ml 4.9 / 5.0 ฿129 -19%",
+            "raw_text": "Vaseline Body Wash Luminous Glow Glutaglow 10X Niacinamide 425ml 4.9 / 5.0 ฿129 -19%",
+            "search_url": "https://www.konvy.com/list/?title=vaseline%20body%20wash",
+        },
+    )
+
+    assert row is not None
+    assert row.title == "Vaseline Body Wash Luminous Glow Glutaglow 10X Niacinamide 425ml"
+    assert row.current_price == 129
+
+
 def test_watsons_json_product_maps_to_candidate_with_price_and_url():
     config = SearchPageConfig(
         store_slug="watsons",

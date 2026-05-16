@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { addToWatchlist, searchProducts } from "../lib/api";
 import type { ProductCandidate, SearchResponse, StoreSlug } from "../lib/types";
 import ProductCard from "../components/ProductCard";
@@ -13,7 +13,7 @@ import { useUiStore } from "../stores/uiStore";
 export default function SearchPage() {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("กันแดดบิโอเร 50g");
-  const [stores, setStores] = useState<StoreSlug[]>(["lotus", "watsons", "bigc"]);
+  const [stores, setStores] = useState<StoreSlug[]>(["lotus", "watsons", "bigc", "tops", "konvy"]);
   const [topK, setTopK] = useState(3);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<ProductCandidate | null>(null);
@@ -43,13 +43,21 @@ export default function SearchPage() {
     if (!result) return [];
     return Object.values(result.resultsByStore).flat();
   }, [result]);
+  const storeGridStyle = { "--store-columns": Math.max(stores.length, 1) } as CSSProperties;
+  const storeEmptyMessage = (slug: StoreSlug) => {
+    const status = result?.storeStatuses[slug];
+    if (status?.status === "loading") return status.message ?? "กำลังโหลดข้อมูลสินค้า กรุณาลองค้นหาอีกครั้ง";
+    if (status?.status === "timeout") return status.message ?? "ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด";
+    if (status?.status && status.status !== "success") return status.message ?? "ยังไม่มีข้อมูลจากร้านค้านี้";
+    return "ไม่พบสินค้าที่ตรงกับคำค้นหา";
+  };
 
   return (
     <section className="page">
       <header className="page-header">
         <div>
           <h2>ค้นหาสินค้า</h2>
-          <p>เปรียบเทียบสินค้าที่ใกล้เคียงจาก Lotus's, Watsons และ Big C</p>
+          <p>เปรียบเทียบสินค้าที่ใกล้เคียงจาก Lotus's, Watsons, Big C, Tops และ Konvy</p>
         </div>
         <div className="segmented">
           <button className={viewMode === "card" ? "active" : ""} onClick={() => setViewMode("card")}>มุมมองการ์ด</button>
@@ -87,13 +95,16 @@ export default function SearchPage() {
       )}
 
       {viewMode === "card" && result && (
-        <div className="store-result-grid">
+        <div className="store-result-grid" style={storeGridStyle}>
           {stores.map((slug) => (
             <div key={slug} className="store-column">
-              <h4>{slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : "Big C"}</h4>
+              <h4>{slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : slug === "bigc" ? "Big C" : slug === "tops" ? "Tops" : "Konvy"}</h4>
               {(result.resultsByStore[slug] ?? []).map((candidate) => (
                 <ProductCard key={candidate.id} candidate={candidate} onWatch={setSelectedCandidate} />
               ))}
+              {(result.resultsByStore[slug] ?? []).length === 0 && (
+                <div className="store-column-message">{storeEmptyMessage(slug)}</div>
+              )}
             </div>
           ))}
         </div>

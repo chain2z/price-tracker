@@ -63,8 +63,12 @@ async def _search_one_store(adapter, query: str, category: str | None, location,
         fallback_reason = getattr(adapter, "last_fallback_reason", None)
         if fallback_reason:
             return adapter.slug, rows, StoreStatus(status="fallback_mock", message=fallback_reason)
+        if adapter.slug == "tops" and not rows:
+            return adapter.slug, [], StoreStatus(status="loading", message="ท็อปส์กำลังโหลดข้อมูลสินค้า กรุณาลองค้นหาอีกครั้งในอีกสักครู่")
         return adapter.slug, rows, StoreStatus(status="success")
     except asyncio.TimeoutError:
+        if adapter.slug == "tops":
+            return adapter.slug, [], StoreStatus(status="loading", message="ท็อปส์ใช้เวลาค้นหานานกว่าปกติ กรุณาลองค้นหาอีกครั้ง")
         return adapter.slug, [], StoreStatus(status="timeout", message="ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด")
     except AdapterNotImplementedError:
         return adapter.slug, [], StoreStatus(status="adapter_not_implemented", message="ยังไม่ได้เชื่อมต่อร้านค้าจริง")

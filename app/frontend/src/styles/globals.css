@@ -246,18 +246,33 @@ button:disabled {
 
 .store-result-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 16px;
+  grid-template-columns: repeat(var(--store-columns, 3), minmax(0, 1fr));
+  gap: 12px;
 }
 
 .store-column {
   display: grid;
   align-content: start;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
 }
 
 .store-column h4 {
   margin: 0;
+}
+
+.store-column-message {
+  display: grid;
+  min-height: 96px;
+  place-items: center;
+  padding: 12px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  border-radius: 8px;
 }
 
 .product-card, .watch-card, .settings-panel, .chart-panel, .empty-state {
@@ -309,6 +324,8 @@ button:disabled {
 .store-dot.lotus { background: #0f9f6e; }
 .store-dot.watsons { background: #00a0b0; }
 .store-dot.bigc { background: #d71920; }
+.store-dot.tops { background: #ef4444; }
+.store-dot.konvy { background: #7c3aed; }
 
 .price-grid {
   display: grid;
