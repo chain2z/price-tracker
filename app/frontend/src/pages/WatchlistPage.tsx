@@ -298,7 +298,7 @@ export default function WatchlistPage() {
       )}
       {editingCollection && (
         <div className="dialog-backdrop">
-          <div className="dialog">
+          <div className="dialog tag-edit-dialog">
             <h3>แก้ไขแท็ก</h3>
             <div className="field">
               <label>ชื่อแท็ก</label>

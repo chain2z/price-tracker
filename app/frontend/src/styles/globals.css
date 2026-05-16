@@ -429,6 +429,19 @@ th {
   border-radius: 8px;
 }
 
+.tag-edit-dialog {
+  display: grid;
+  gap: 14px;
+}
+
+.tag-edit-dialog h3 {
+  margin: 0 0 2px;
+}
+
+.tag-edit-dialog .dialog-actions {
+  margin-top: 4px;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
