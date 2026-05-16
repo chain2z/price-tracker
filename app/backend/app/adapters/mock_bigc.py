@@ -9,7 +9,13 @@ class MockBigCAdapter(StoreAdapter):
     def __init__(self) -> None:
         self.products = make_mock_products(self.slug, self.name, "https://www.bigc.co.th/mock", 2)
 
-    async def search_products(self, query: str, category: str | None = None, location: LocationContext | None = None) -> list[ProductCandidateRaw]:
+    async def search_products(
+        self,
+        query: str,
+        category: str | None = None,
+        location: LocationContext | None = None,
+        limit: int | None = None,
+    ) -> list[ProductCandidateRaw]:
         return [item for item in self.products if not category or item.category == category]
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:

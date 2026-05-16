@@ -1,8 +1,9 @@
+from sqlalchemy import func
 from sqlmodel import Session, desc, select
 
 from app.adapters import get_adapters
-from app.models import PriceSnapshot, ProductCandidate, Store, WatchedProduct
-from app.schemas import NotificationOut, RefreshResponse, WatchlistItemOut
+from app.models import PriceSnapshot, ProductCandidate, Store, WatchedProduct, WatchlistCollection, WatchlistItemTag
+from app.schemas import NotificationOut, RefreshResponse, WatchlistCollectionOut, WatchlistItemOut, WatchlistTagOut
 from app.services.location_service import get_location_context
 from app.services.notification_service import check_price_below_target
 from app.utils.time import utc_now
@@ -20,13 +21,36 @@ def _latest_snapshot(session: Session, watched_id: int) -> PriceSnapshot | None:
     ).first()
 
 
+def _collection_names(session: Session) -> dict[int, str]:
+    return {collection.id or 0: collection.name for collection in session.exec(select(WatchlistCollection)).all()}
+
+
+def _watchlist_tags(session: Session, watched_id: int) -> list[WatchlistCollection]:
+    links = session.exec(
+        select(WatchlistItemTag).where(WatchlistItemTag.watched_product_id == watched_id)
+    ).all()
+    collections: list[WatchlistCollection] = []
+    for link in links:
+        collection = session.get(WatchlistCollection, link.collection_id)
+        if collection:
+            collections.append(collection)
+    return sorted(collections, key=lambda collection: collection.name)
+
+
 def watchlist_out(session: Session, item: WatchedProduct) -> WatchlistItemOut:
     stores = _store_names(session)
+    tags = _watchlist_tags(session, item.id or 0)
+    fallback_collection_id = tags[0].id if tags else item.collection_id
+    fallback_collection_name = tags[0].name if tags else _collection_names(session).get(item.collection_id or 0) if item.collection_id else None
     latest = _latest_snapshot(session, item.id or 0)
     latest_price = latest.price if latest else None
     below = bool(item.target_price is not None and latest_price is not None and latest_price <= item.target_price)
     return WatchlistItemOut(
         id=item.id or 0,
+        collectionId=fallback_collection_id,
+        collectionName=fallback_collection_name,
+        tagIds=[tag.id or 0 for tag in tags],
+        tags=[WatchlistTagOut(id=tag.id or 0, name=tag.name, color=tag.color) for tag in tags],
         displayName=item.display_name,
         userQuery=item.user_query,
         storeSlug=item.store_slug,
@@ -48,11 +72,53 @@ def watchlist_out(session: Session, item: WatchedProduct) -> WatchlistItemOut:
     )
 
 
-def add_to_watchlist(session: Session, candidate_id: int, target_price: float | None, notify_when_below_target: bool) -> WatchedProduct:
+def _validate_collection(session: Session, collection_id: int | None) -> None:
+    if collection_id is not None and not session.get(WatchlistCollection, collection_id):
+        raise ValueError("ไม่พบแท็ก")
+
+
+def _clean_tag_ids(tag_ids: list[int] | None) -> list[int]:
+    clean: list[int] = []
+    for tag_id in tag_ids or []:
+        if tag_id not in clean:
+            clean.append(tag_id)
+    return clean
+
+
+def _validate_tag_ids(session: Session, tag_ids: list[int]) -> None:
+    for tag_id in tag_ids:
+        _validate_collection(session, tag_id)
+
+
+def _set_item_tags(session: Session, item: WatchedProduct, tag_ids: list[int]) -> None:
+    watched_id = item.id or 0
+    existing = session.exec(
+        select(WatchlistItemTag).where(WatchlistItemTag.watched_product_id == watched_id)
+    ).all()
+    for link in existing:
+        session.delete(link)
+    for tag_id in tag_ids:
+        session.add(WatchlistItemTag(watched_product_id=watched_id, collection_id=tag_id))
+    item.collection_id = tag_ids[0] if tag_ids else None
+
+
+def add_to_watchlist(
+    session: Session,
+    candidate_id: int,
+    target_price: float | None,
+    notify_when_below_target: bool,
+    collection_id: int | None = None,
+    tag_ids: list[int] | None = None,
+) -> WatchedProduct:
     candidate = session.get(ProductCandidate, candidate_id)
     if not candidate:
         raise ValueError("ไม่พบสินค้าที่เลือก")
+    clean_tag_ids = _clean_tag_ids(tag_ids)
+    if collection_id is not None and collection_id not in clean_tag_ids:
+        clean_tag_ids.insert(0, collection_id)
+    _validate_tag_ids(session, clean_tag_ids)
     item = WatchedProduct(
+        collection_id=clean_tag_ids[0] if clean_tag_ids else None,
         display_name=candidate.title,
         user_query=candidate.title,
         store_slug=candidate.store_slug,
@@ -64,6 +130,10 @@ def add_to_watchlist(session: Session, candidate_id: int, target_price: float | 
         target_price=target_price,
         notify_when_below_target=notify_when_below_target,
     )
+    session.add(item)
+    session.commit()
+    session.refresh(item)
+    _set_item_tags(session, item, clean_tag_ids)
     session.add(item)
     session.commit()
     session.refresh(item)
@@ -91,12 +161,91 @@ def list_watchlist(session: Session) -> list[WatchlistItemOut]:
     return [watchlist_out(session, row) for row in rows]
 
 
+def collection_out(session: Session, collection: WatchlistCollection) -> WatchlistCollectionOut:
+    count = session.exec(
+        select(func.count(WatchlistItemTag.watched_product_id)).where(WatchlistItemTag.collection_id == collection.id)
+    ).one()
+    return WatchlistCollectionOut(
+        id=collection.id or 0,
+        name=collection.name,
+        color=collection.color,
+        itemCount=count,
+        createdAt=collection.created_at,
+        updatedAt=collection.updated_at,
+    )
+
+
+def list_collections(session: Session) -> list[WatchlistCollectionOut]:
+    rows = session.exec(select(WatchlistCollection).order_by(WatchlistCollection.name)).all()
+    return [collection_out(session, row) for row in rows]
+
+
+def create_collection(session: Session, name: str, color: str) -> WatchlistCollection:
+    clean_name = name.strip()
+    if not clean_name:
+        raise ValueError("กรุณาตั้งชื่อแท็ก")
+    existing = session.exec(select(WatchlistCollection).where(WatchlistCollection.name == clean_name)).first()
+    if existing:
+        raise ValueError("มีแท็กชื่อนี้อยู่แล้ว")
+    collection = WatchlistCollection(name=clean_name, color=color.strip() or "#0f766e")
+    session.add(collection)
+    session.commit()
+    session.refresh(collection)
+    return collection
+
+
+def update_collection(session: Session, collection_id: int, name: str | None = None, color: str | None = None) -> WatchlistCollection:
+    collection = session.get(WatchlistCollection, collection_id)
+    if not collection:
+        raise ValueError("ไม่พบแท็ก")
+    if name is not None:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("กรุณาตั้งชื่อแท็ก")
+        duplicate = session.exec(
+            select(WatchlistCollection).where(
+                WatchlistCollection.name == clean_name,
+                WatchlistCollection.id != collection_id,
+            )
+        ).first()
+        if duplicate:
+            raise ValueError("มีแท็กชื่อนี้อยู่แล้ว")
+        collection.name = clean_name
+    if color is not None:
+        collection.color = color.strip() or "#0f766e"
+    collection.updated_at = utc_now()
+    session.add(collection)
+    session.commit()
+    session.refresh(collection)
+    return collection
+
+
+def delete_collection(session: Session, collection_id: int) -> None:
+    collection = session.get(WatchlistCollection, collection_id)
+    if not collection:
+        raise ValueError("ไม่พบแท็ก")
+    links = session.exec(select(WatchlistItemTag).where(WatchlistItemTag.collection_id == collection_id)).all()
+    for link in links:
+        session.delete(link)
+    rows = session.exec(select(WatchedProduct).where(WatchedProduct.collection_id == collection_id)).all()
+    for item in rows:
+        item.collection_id = None
+        item.updated_at = utc_now()
+        session.add(item)
+    session.delete(collection)
+    session.commit()
+
+
 def update_watchlist_item(
     session: Session,
     watched_id: int,
     target_price: float | None = None,
     notify_when_below_target: bool | None = None,
     is_active: bool | None = None,
+    collection_id: int | None = None,
+    update_collection: bool = False,
+    tag_ids: list[int] | None = None,
+    update_tags: bool = False,
 ) -> WatchedProduct:
     item = session.get(WatchedProduct, watched_id)
     if not item:
@@ -107,6 +256,13 @@ def update_watchlist_item(
         item.notify_when_below_target = notify_when_below_target
     if is_active is not None:
         item.is_active = is_active
+    if update_collection:
+        _validate_collection(session, collection_id)
+        _set_item_tags(session, item, [collection_id] if collection_id is not None else [])
+    if update_tags:
+        clean_tag_ids = _clean_tag_ids(tag_ids)
+        _validate_tag_ids(session, clean_tag_ids)
+        _set_item_tags(session, item, clean_tag_ids)
     item.updated_at = utc_now()
     session.add(item)
     session.commit()
@@ -118,6 +274,9 @@ def delete_watchlist_item(session: Session, watched_id: int) -> None:
     item = session.get(WatchedProduct, watched_id)
     if not item:
         raise ValueError("ไม่พบรายการติดตาม")
+    links = session.exec(select(WatchlistItemTag).where(WatchlistItemTag.watched_product_id == watched_id)).all()
+    for link in links:
+        session.delete(link)
     session.delete(item)
     session.commit()
 

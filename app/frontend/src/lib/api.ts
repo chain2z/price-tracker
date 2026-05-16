@@ -5,6 +5,7 @@ import type {
   SearchResponse,
   StoreInfo,
   StoreSlug,
+  WatchlistCollection,
   WatchlistItem
 } from "./types";
 
@@ -29,7 +30,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function searchProducts(input: { query: string; category?: string; stores: StoreSlug[] }) {
+export function searchProducts(input: { query: string; category?: string; stores: StoreSlug[]; topK?: number }) {
   return request<SearchResponse>("/api/search", {
     method: "POST",
     body: jsonBody({ ...input, query: encodeURIComponent(input.query) })
@@ -40,18 +41,40 @@ export function getWatchlist() {
   return request<WatchlistItem[]>("/api/watchlist");
 }
 
-export function addToWatchlist(input: { candidateId: number; targetPrice?: number | null; notifyWhenBelowTarget: boolean }) {
+export function addToWatchlist(input: { candidateId: number; targetPrice?: number | null; notifyWhenBelowTarget: boolean; collectionId?: number | null; tagIds?: number[] }) {
   return request<WatchlistItem>("/api/watchlist", {
     method: "POST",
     body: jsonBody(input)
   });
 }
 
-export function updateWatchlistItem(id: number, input: { targetPrice?: number | null; notifyWhenBelowTarget?: boolean; isActive?: boolean }) {
+export function updateWatchlistItem(id: number, input: { targetPrice?: number | null; notifyWhenBelowTarget?: boolean; isActive?: boolean; collectionId?: number | null; tagIds?: number[] }) {
   return request<WatchlistItem>(`/api/watchlist/${id}`, {
     method: "PATCH",
     body: jsonBody(input)
   });
+}
+
+export function getWatchlistCollections() {
+  return request<WatchlistCollection[]>("/api/watchlist/collections");
+}
+
+export function createWatchlistCollection(input: { name: string; color?: string }) {
+  return request<WatchlistCollection>("/api/watchlist/collections", {
+    method: "POST",
+    body: jsonBody(input)
+  });
+}
+
+export function updateWatchlistCollection(id: number, input: { name?: string; color?: string }) {
+  return request<WatchlistCollection>(`/api/watchlist/collections/${id}`, {
+    method: "PATCH",
+    body: jsonBody(input)
+  });
+}
+
+export function deleteWatchlistCollection(id: number) {
+  return request<{ ok: boolean }>(`/api/watchlist/collections/${id}`, { method: "DELETE" });
 }
 
 export function deleteWatchlistItem(id: number) {

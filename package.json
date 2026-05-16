@@ -5,8 +5,8 @@
   "scripts": {
     "dev:frontend": "npm --prefix app/frontend run dev",
     "build:frontend": "npm --prefix app/frontend run build",
-    "dev:backend": "python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir app/backend",
-    "test:backend": "python -m pytest app/backend/tests",
+    "dev:backend": ".\\app\\backend\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000 --app-dir app/backend",
+    "test:backend": ".\\app\\backend\\.venv\\Scripts\\python.exe -m pytest app/backend/tests",
     "tauri": "npm --prefix app/frontend run tauri"
   }
 }

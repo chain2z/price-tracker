@@ -45,15 +45,24 @@ SEARCH_TERM_ALIASES = {
 def normalize_text(value: str | None) -> str:
     if not value:
         return ""
-    text = value.lower() if THAI_TEXT_RE.search(value) else unicodedata.normalize("NFKC", value).lower()
+    has_thai = bool(THAI_TEXT_RE.search(value))
+    text = value.lower() if has_thai else unicodedata.normalize("NFKC", value).lower()
     text = text.replace("ฯ", " ").replace("ๆ", " ")
-    text = re.sub(r"[|_•·]", " ", text)
-    text = re.sub(r"\s+", " ", text).strip()
+    if has_thai:
+        for char in ["|", "_", "•", "·"]:
+            text = text.replace(char, " ")
+        text = " ".join(text.split())
+    else:
+        text = re.sub(r"[|_•·]", " ", text)
+        text = re.sub(r"\s+", " ", text).strip()
     for source, replacement in SEARCH_TERM_ALIASES.items():
         text = text.replace(source, replacement)
     for filler in MARKETING_FILLER:
-        text = re.sub(rf"\b{re.escape(filler)}\b", " ", text)
-    return re.sub(r"\s+", " ", text).strip()
+        if has_thai:
+            text = text.replace(filler, " ")
+        else:
+            text = re.sub(rf"\b{re.escape(filler)}\b", " ", text)
+    return " ".join(text.split()) if has_thai else re.sub(r"\s+", " ", text).strip()
 
 
 def detect_brand(value: str | None) -> str | None:

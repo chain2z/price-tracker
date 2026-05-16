@@ -1,9 +1,14 @@
 from dataclasses import dataclass
+import re
+
 from rapidfuzz import fuzz
 
 from app.adapters.base import ProductCandidateRaw
 from app.utils.size_parser import ParsedSize, parse_size
 from app.utils.text_normalization import detect_brand, keyword_set, normalize_text
+
+
+THAI_TEXT_RE = re.compile(r"[\u0e00-\u0e7f]")
 
 
 @dataclass
@@ -13,6 +18,23 @@ class ScoredCandidate:
     size: ParsedSize | None
     match_score: float
     match_reason: str
+
+
+def _contains_thai(*values: str) -> bool:
+    return any(THAI_TEXT_RE.search(value or "") for value in values)
+
+
+def _safe_token_set_ratio(left: str, right: str) -> float:
+    if _contains_thai(left, right):
+        left_tokens = {token for token in re.split(r"\s+", left) if token}
+        right_tokens = {token for token in re.split(r"\s+", right) if token}
+        if not left_tokens:
+            return 0
+        overlap = len(left_tokens & right_tokens) / len(left_tokens) * 100
+        if left and left in right:
+            return max(overlap, 92)
+        return overlap
+    return fuzz.token_set_ratio(left, right)
 
 
 def _brand_score(query_brand: str | None, candidate_brand: str | None, title: str) -> float:
@@ -49,7 +71,7 @@ def _keyword_overlap(query: str, title: str) -> float:
 
 
 def _reason(name_score: float, size_score: float, query_size: ParsedSize | None, overall_score: float) -> str:
-    if (name_score >= 75 or overall_score >= 78) and (not query_size or size_score >= 90):
+    if (name_score >= 75 or overall_score >= 78 or (name_score >= 50 and overall_score >= 70)) and (not query_size or size_score >= 90):
         return "ชื่อสินค้าใกล้เคียงมาก และขนาดตรงกัน"
     if name_score >= 60 and query_size and size_score < 80:
         return "ชื่อสินค้าใกล้เคียง แต่ขนาดต่างจากที่ค้นหา"
@@ -65,7 +87,7 @@ def score_candidate(query: str, candidate: ProductCandidateRaw, category: str | 
     query_size = parse_size(query)
     candidate_size = parse_size(candidate.size_text or scoring_text)
     query_brand = detect_brand(query)
-    name_score = fuzz.token_set_ratio(normalized_query, normalized_scoring_text)
+    name_score = _safe_token_set_ratio(normalized_query, normalized_scoring_text)
     brand_score = _brand_score(query_brand, candidate.brand, scoring_text)
     size_score = _size_score(query_size, candidate_size)
     keyword_score = _keyword_overlap(query, scoring_text)

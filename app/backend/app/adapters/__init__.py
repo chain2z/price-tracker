@@ -21,16 +21,17 @@ class FallbackStoreAdapter(StoreAdapter):
         query: str,
         category: str | None = None,
         location: LocationContext | None = None,
+        limit: int | None = None,
     ) -> list[ProductCandidateRaw]:
         self.last_fallback_reason = None
         try:
-            rows = await self.real_adapter.search_products(query, category, location)
+            rows = await self.real_adapter.search_products(query, category, location, limit)
             if rows:
                 return rows
             self.last_fallback_reason = "real_adapter_empty"
         except Exception as exc:
             self.last_fallback_reason = f"{type(exc).__name__}: {exc}"
-        rows = await self.fallback_adapter.search_products(query, category, location)
+        rows = await self.fallback_adapter.search_products(query, category, location, limit)
         for row in rows:
             row.raw_payload["fallback_source"] = "mock"
             row.raw_payload["real_adapter_issue"] = self.last_fallback_reason

@@ -25,6 +25,13 @@ class CacheEntry:
 _SEARCH_CACHE: dict[str, CacheEntry] = {}
 
 
+def _clamp_top_k(top_k: int | None) -> int:
+    settings = get_settings()
+    if top_k is None:
+        return settings.max_candidates_per_store
+    return min(max(top_k, 1), 10)
+
+
 def _candidate_out(candidate: ProductCandidate, store_name: str) -> ProductCandidateOut:
     return ProductCandidateOut(
         id=candidate.id or 0,
@@ -49,10 +56,10 @@ def _candidate_out(candidate: ProductCandidate, store_name: str) -> ProductCandi
     )
 
 
-async def _search_one_store(adapter, query: str, category: str | None, location) -> tuple[str, list[ProductCandidateRaw], StoreStatus]:
+async def _search_one_store(adapter, query: str, category: str | None, location, top_k: int) -> tuple[str, list[ProductCandidateRaw], StoreStatus]:
     settings = get_settings()
     try:
-        rows = await asyncio.wait_for(adapter.search_products(query, None, location), timeout=settings.per_store_timeout_seconds)
+        rows = await asyncio.wait_for(adapter.search_products(query, None, location, top_k), timeout=settings.per_store_timeout_seconds)
         fallback_reason = getattr(adapter, "last_fallback_reason", None)
         if fallback_reason:
             return adapter.slug, rows, StoreStatus(status="fallback_mock", message=fallback_reason)
@@ -65,11 +72,19 @@ async def _search_one_store(adapter, query: str, category: str | None, location)
         return adapter.slug, [], StoreStatus(status="unknown_error", message=str(exc))
 
 
-async def search_products(session: Session, query: str, category: str | None, stores: list[str], storage_query: str | None = None) -> SearchResponse:
+async def search_products(
+    session: Session,
+    query: str,
+    category: str | None,
+    stores: list[str],
+    top_k: int | None = None,
+    storage_query: str | None = None,
+) -> SearchResponse:
     settings = get_settings()
+    result_limit = _clamp_top_k(top_k)
     normalized = normalize_text(query)
     store_list = [slug for slug in stores if slug]
-    cache_key = json.dumps({"query": normalized, "category": category, "stores": sorted(store_list)})
+    cache_key = json.dumps({"query": normalized, "category": category, "stores": sorted(store_list), "top_k": result_limit})
     now = datetime.now(timezone.utc)
     cached = _SEARCH_CACHE.get(cache_key)
     if cached and cached.expires_at > now:
@@ -88,7 +103,7 @@ async def search_products(session: Session, query: str, category: str | None, st
 
     async def guarded(adapter):
         async with semaphore:
-            return await _search_one_store(adapter, query, category, location)
+            return await _search_one_store(adapter, query, category, location, result_limit)
 
     selected_adapters = [adapters[slug] for slug in store_list if slug in adapters and db_stores.get(slug, Store(name="", slug=slug, base_url="")).enabled]
     raw_results = await asyncio.gather(*(guarded(adapter) for adapter in selected_adapters))
@@ -97,7 +112,7 @@ async def search_products(session: Session, query: str, category: str | None, st
     statuses: dict[str, StoreStatus] = {}
     for store_slug, rows, status in raw_results:
         statuses[store_slug] = status
-        scored = score_and_sort_candidates(query, rows, category, limit=settings.max_candidates_per_store)
+        scored = score_and_sort_candidates(query, rows, category, limit=result_limit)
         store_name = db_stores.get(store_slug).name if db_stores.get(store_slug) else store_slug
         output: list[ProductCandidateOut] = []
         for item in scored:

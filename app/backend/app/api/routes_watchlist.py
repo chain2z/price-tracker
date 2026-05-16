@@ -2,12 +2,25 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlmodel import Session
 
 from app.database import get_session
-from app.schemas import AddWatchlistRequest, RefreshResponse, UpdateWatchlistRequest, WatchlistItemOut
+from app.schemas import (
+    AddWatchlistRequest,
+    CreateWatchlistCollectionRequest,
+    RefreshResponse,
+    UpdateWatchlistCollectionRequest,
+    UpdateWatchlistRequest,
+    WatchlistCollectionOut,
+    WatchlistItemOut,
+)
 from app.services.watchlist_service import (
     add_to_watchlist,
+    collection_out,
+    create_collection,
+    delete_collection,
     delete_watchlist_item,
+    list_collections,
     list_watchlist,
     refresh_watchlist,
+    update_collection,
     update_watchlist_item,
     watchlist_out,
 )
@@ -21,10 +34,49 @@ def get_watchlist(session: Session = Depends(get_session)) -> list[WatchlistItem
     return list_watchlist(session)
 
 
+@router.get("/collections", response_model=list[WatchlistCollectionOut])
+def get_collections(session: Session = Depends(get_session)) -> list[WatchlistCollectionOut]:
+    return list_collections(session)
+
+
+@router.post("/collections", response_model=WatchlistCollectionOut)
+def add_collection(request: CreateWatchlistCollectionRequest, session: Session = Depends(get_session)) -> WatchlistCollectionOut:
+    try:
+        collection = create_collection(session, request.name, request.color)
+        return collection_out(session, collection)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.patch("/collections/{collection_id}", response_model=WatchlistCollectionOut)
+def patch_collection(collection_id: int, request: UpdateWatchlistCollectionRequest, session: Session = Depends(get_session)) -> WatchlistCollectionOut:
+    try:
+        collection = update_collection(session, collection_id, name=request.name, color=request.color)
+        return collection_out(session, collection)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.delete("/collections/{collection_id}")
+def remove_collection(collection_id: int, session: Session = Depends(get_session)) -> dict[str, bool]:
+    try:
+        delete_collection(session, collection_id)
+        return {"ok": True}
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
 @router.post("", response_model=WatchlistItemOut)
 def add_item(request: AddWatchlistRequest, session: Session = Depends(get_session)) -> WatchlistItemOut:
     try:
-        item = add_to_watchlist(session, request.candidateId, request.targetPrice, request.notifyWhenBelowTarget)
+        item = add_to_watchlist(
+            session,
+            request.candidateId,
+            request.targetPrice,
+            request.notifyWhenBelowTarget,
+            request.collectionId,
+            request.tagIds,
+        )
         return watchlist_out(session, item)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -39,6 +91,10 @@ def update_item(watched_id: int, request: UpdateWatchlistRequest, session: Sessi
             target_price=request.targetPrice,
             notify_when_below_target=request.notifyWhenBelowTarget,
             is_active=request.isActive,
+            collection_id=request.collectionId,
+            update_collection="collectionId" in request.model_fields_set,
+            tag_ids=request.tagIds,
+            update_tags="tagIds" in request.model_fields_set,
         )
         return watchlist_out(session, item)
     except ValueError as exc:

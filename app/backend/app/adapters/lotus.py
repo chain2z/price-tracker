@@ -212,9 +212,16 @@ class LotusAdapter(StoreAdapter):
             },
         )
 
-    async def search_products(self, query: str, category: str | None = None, location: LocationContext | None = None) -> list[ProductCandidateRaw]:
+    async def search_products(
+        self,
+        query: str,
+        category: str | None = None,
+        location: LocationContext | None = None,
+        limit: int | None = None,
+    ) -> list[ProductCandidateRaw]:
+        result_limit = limit or 3
         try:
-            live_rows = await scrape_search_page(query, LOTUS_SEARCH_CONFIG, limit=3)
+            live_rows = await scrape_search_page(query, LOTUS_SEARCH_CONFIG, limit=result_limit)
             if live_rows:
                 return live_rows
         except Exception:
@@ -231,7 +238,7 @@ class LotusAdapter(StoreAdapter):
             if _should_keep_product(query, product, score)
         ]
         matches.sort(key=lambda item: item[0], reverse=True)
-        return [self._to_raw_candidate(product) for _, product in matches[:3]]
+        return [self._to_raw_candidate(product) for _, product in matches[:result_limit]]
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
         for product in await self._catalog_products():

@@ -7,6 +7,7 @@ from app.adapters.browser_search import (
     browser_search_query,
     build_search_url,
     raw_search_item_to_candidate,
+    walk_json_for_candidates,
     select_top_candidates,
 )
 
@@ -63,6 +64,41 @@ def test_raw_search_item_maps_to_product_candidate():
     assert row.original_price == 159
     assert row.size_text == "450ml"
     assert row.raw_payload["source"] == "bigc_playwright_search"
+
+
+def test_watsons_json_product_maps_to_candidate_with_price_and_url():
+    config = SearchPageConfig(
+        store_slug="watsons",
+        store_name="Watsons Thailand",
+        url_template="https://www.watsons.co.th/th/search?text={query}&useDefaultSearch=false&brandRedirect=true",
+        source_label="watsons_playwright_search",
+    )
+
+    rows = walk_json_for_candidates(
+        config,
+        {
+            "products": [
+                {
+                    "name": "Vaseline Gluta-Hya Serum Burst Body Wash 450ml",
+                    "code": "BP_123456",
+                    "price": {"formattedValue": "฿199.00", "value": 199},
+                    "wasPrice": {"formattedValue": "฿259.00"},
+                    "brand": {"name": "Vaseline"},
+                    "images": [{"url": "/medias/product.jpg"}],
+                }
+            ]
+        },
+        "api-fetch:test",
+        "https://www.watsons.co.th/th/search?text=vaseline",
+    )
+
+    assert len(rows) == 1
+    assert rows[0].store_slug == "watsons"
+    assert rows[0].title == "Vaseline Gluta-Hya Serum Burst Body Wash 450ml"
+    assert rows[0].product_url == "https://www.watsons.co.th/th/p/BP_123456"
+    assert rows[0].current_price == 199
+    assert rows[0].original_price == 259
+    assert rows[0].brand == "Vaseline"
 
 
 def test_select_top_candidates_returns_at_most_three_relevant_rows():
@@ -126,7 +162,13 @@ async def test_fallback_adapter_uses_mock_rows_when_real_store_is_blocked():
         slug = "watsons"
         name = "Watsons Thailand"
 
-        async def search_products(self, query: str, category: str | None = None, location: LocationContext | None = None):
+        async def search_products(
+            self,
+            query: str,
+            category: str | None = None,
+            location: LocationContext | None = None,
+            limit: int | None = None,
+        ):
             raise AdapterNotImplementedError("blocked")
 
         async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None):
@@ -136,7 +178,13 @@ async def test_fallback_adapter_uses_mock_rows_when_real_store_is_blocked():
             return None
 
     class FallbackAdapter(BlockedAdapter):
-        async def search_products(self, query: str, category: str | None = None, location: LocationContext | None = None):
+        async def search_products(
+            self,
+            query: str,
+            category: str | None = None,
+            location: LocationContext | None = None,
+            limit: int | None = None,
+        ):
             return [_candidate("Vaseline Body Wash 450ml")]
 
     adapter = FallbackStoreAdapter(BlockedAdapter(), FallbackAdapter())

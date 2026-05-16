@@ -50,6 +50,7 @@ class StoreAdapter(ABC):
         query: str,
         category: str | None = None,
         location: LocationContext | None = None,
+        limit: int | None = None,
     ) -> list[ProductCandidateRaw]:
         raise NotImplementedError
 

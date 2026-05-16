@@ -1,8 +1,9 @@
 from collections.abc import Generator
+from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.config import get_settings
-from app.models import Setting, Store
+from app.models import Setting, Store, WatchlistCollection
 from app.utils.time import utc_now
 
 
@@ -29,8 +30,43 @@ DEFAULT_SETTINGS = {
 }
 
 
+DEFAULT_COLLECTIONS = [
+    ("สกินแคร์", "#00a0b0"),
+    ("ของใช้บ้าน", "#0f766e"),
+    ("โปรรอซื้อ", "#d97706"),
+]
+
+
+def _ensure_watchlist_columns() -> None:
+    with engine.begin() as connection:
+        rows = connection.execute(text("PRAGMA table_info(watched_products)")).mappings().all()
+        columns = {row["name"] for row in rows}
+        if rows and "collection_id" not in columns:
+            connection.execute(text("ALTER TABLE watched_products ADD COLUMN collection_id INTEGER"))
+
+
+def _migrate_legacy_watchlist_tags() -> None:
+    with engine.begin() as connection:
+        rows = connection.execute(text("PRAGMA table_info(watched_products)")).mappings().all()
+        columns = {row["name"] for row in rows}
+        if "collection_id" not in columns:
+            return
+        connection.execute(
+            text(
+                """
+                INSERT OR IGNORE INTO watchlist_item_tags (watched_product_id, collection_id, created_at)
+                SELECT id, collection_id, CURRENT_TIMESTAMP
+                FROM watched_products
+                WHERE collection_id IS NOT NULL
+                """
+            )
+        )
+
+
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
+    _ensure_watchlist_columns()
+    _migrate_legacy_watchlist_tags()
     with Session(engine) as session:
         for name, slug, base_url in DEFAULT_STORES:
             existing = session.exec(select(Store).where(Store.slug == slug)).first()
@@ -48,6 +84,10 @@ def init_db() -> None:
             existing = session.exec(select(Setting).where(Setting.key == key)).first()
             if not existing:
                 session.add(Setting(key=key, value=value, updated_at=utc_now()))
+        for name, color in DEFAULT_COLLECTIONS:
+            existing = session.exec(select(WatchlistCollection).where(WatchlistCollection.name == name)).first()
+            if not existing:
+                session.add(WatchlistCollection(name=name, color=color, updated_at=utc_now()))
         session.commit()
 
 

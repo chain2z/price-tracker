@@ -65,6 +65,7 @@ class WatchedProduct(TimestampMixin, table=True):
     __tablename__ = "watched_products"
 
     id: Optional[int] = Field(default=None, primary_key=True)
+    collection_id: Optional[int] = Field(default=None, foreign_key="watchlist_collections.id", index=True)
     display_name: str
     user_query: str
     store_slug: str = Field(index=True)
@@ -76,6 +77,22 @@ class WatchedProduct(TimestampMixin, table=True):
     target_price: Optional[float] = None
     notify_when_below_target: bool = True
     is_active: bool = True
+
+
+class WatchlistCollection(TimestampMixin, table=True):
+    __tablename__ = "watchlist_collections"
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(index=True, unique=True)
+    color: str = "#0f766e"
+
+
+class WatchlistItemTag(SQLModel, table=True):
+    __tablename__ = "watchlist_item_tags"
+
+    watched_product_id: int = Field(foreign_key="watched_products.id", primary_key=True)
+    collection_id: int = Field(foreign_key="watchlist_collections.id", primary_key=True)
+    created_at: datetime = Field(default_factory=utc_now, nullable=False)
 
 
 class PriceSnapshot(SQLModel, table=True):

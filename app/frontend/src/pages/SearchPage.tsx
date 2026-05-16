@@ -14,12 +14,13 @@ export default function SearchPage() {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState("กันแดดบิโอเร 50g");
   const [stores, setStores] = useState<StoreSlug[]>(["lotus", "watsons", "bigc"]);
+  const [topK, setTopK] = useState(3);
   const [result, setResult] = useState<SearchResponse | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<ProductCandidate | null>(null);
   const { viewMode, setViewMode, showToast } = useUiStore();
 
   const searchMutation = useMutation({
-    mutationFn: () => searchProducts({ query, stores }),
+    mutationFn: () => searchProducts({ query, stores, topK }),
     onSuccess: setResult,
     onError: () => showToast("ค้นหาไม่สำเร็จ กรุณาตรวจสอบว่า backend เปิดอยู่", "error")
   });
@@ -59,6 +60,8 @@ export default function SearchPage() {
       <SearchBar
         query={query}
         onQueryChange={setQuery}
+        topK={topK}
+        onTopKChange={setTopK}
         onSubmit={() => searchMutation.mutate()}
         loading={searchMutation.isPending}
       />

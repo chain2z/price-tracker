@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 DeliveryFeeStatus = Literal["available", "unknown", "not_supported"]
@@ -38,6 +38,7 @@ class SearchRequest(BaseModel):
     query: str
     category: Optional[Literal["skincare", "groceries"]] = None
     stores: list[str] = ["lotus", "watsons", "bigc"]
+    topK: int = Field(default=3, ge=1, le=10)
 
 
 class SearchResponse(BaseModel):
@@ -51,16 +52,49 @@ class AddWatchlistRequest(BaseModel):
     candidateId: int
     targetPrice: Optional[float] = None
     notifyWhenBelowTarget: bool = True
+    collectionId: Optional[int] = None
+    tagIds: list[int] = Field(default_factory=list)
 
 
 class UpdateWatchlistRequest(BaseModel):
     targetPrice: Optional[float] = None
     notifyWhenBelowTarget: Optional[bool] = None
     isActive: Optional[bool] = None
+    collectionId: Optional[int] = None
+    tagIds: Optional[list[int]] = None
+
+
+class WatchlistCollectionOut(BaseModel):
+    id: int
+    name: str
+    color: str
+    itemCount: int = 0
+    createdAt: datetime
+    updatedAt: datetime
+
+
+class CreateWatchlistCollectionRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=48)
+    color: str = "#0f766e"
+
+
+class UpdateWatchlistCollectionRequest(BaseModel):
+    name: Optional[str] = Field(default=None, min_length=1, max_length=48)
+    color: Optional[str] = None
+
+
+class WatchlistTagOut(BaseModel):
+    id: int
+    name: str
+    color: str
 
 
 class WatchlistItemOut(BaseModel):
     id: int
+    collectionId: Optional[int] = None
+    collectionName: Optional[str] = None
+    tagIds: list[int] = Field(default_factory=list)
+    tags: list[WatchlistTagOut] = Field(default_factory=list)
     displayName: str
     userQuery: str
     storeSlug: str

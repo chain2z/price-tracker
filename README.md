@@ -1,12 +1,12 @@
 # Price Tracker
 
-Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, and Big C. This MVP runs locally, stores data in SQLite, uses the real Lotus's public product sitemap for catalog search, and falls back to mock data for stores that block normal server-side requests.
+Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, and Big C. This MVP runs locally, stores data in SQLite, uses live Playwright search where available, and falls back to safe mock/catalog data when a store blocks requests.
 
 ## Current Status
 
 - Frontend: Tauri scaffold + React + TypeScript + Tailwind CSS + TanStack Query + Zustand + Recharts.
 - Backend: FastAPI + SQLite + SQLModel.
-- Store data: Lotus's real product sitemap for product URLs/catalog names; Watsons and Big C currently use mock fallback because their sites block normal backend HTTP search requests.
+- Store data: live Playwright search for Lotus's, Big C, and best-effort Watsons, with mock/catalog fallback when blocked.
 - Notifications: frontend toast messages while the app/backend are open.
 - No login, no cloud backend, no paid services.
 
@@ -93,7 +93,7 @@ python -m app.seed
 
 All stores implement `StoreAdapter` in `app/backend/app/adapters/base.py`:
 
-- `search_products(query, category=None, location=None)`
+- `search_products(query, category=None, location=None, limit=None)`
 - `fetch_product_detail(product_url, location=None)`
 - `fetch_price(product_url, location=None)`
 
@@ -102,6 +102,7 @@ Current adapter behavior:
 - Lotus's: tries the live Playwright search page first for real product names, prices, images, and URLs; falls back to the public product sitemap if live search fails.
 - Big C: tries the live Playwright search page first; falls back to mock results if blocked or empty.
 - Watsons: tries the live Playwright search page first; falls back to mock results if the site returns Access Denied.
+- Search result count is controlled by the frontend Top K selector and the backend `topK` request field. It defaults to 3 and is capped at 10 per store to keep scraping and caching bounded.
 - To force deterministic mock-only mode, run the backend with `PRICE_TRACKER_USE_MOCK_ADAPTERS=true`.
 
 Files to edit first for deeper real scraping:
@@ -115,8 +116,8 @@ Real scraping requires inspecting each store website/API and respecting terms of
 
 ## MVP Limitations
 
-- Lotus's real catalog results show product page links but price is unknown until a safe product-detail price source is added.
-- Watsons and Big C use mock fallback unless a permitted API/page strategy is added.
+- Some live results can still have unknown price if the store page does not expose a price in the rendered product card.
+- Watsons may use mock fallback when its site returns Access Denied.
 - Local notifications only work while the app is open.
 - No background refresh when the app is completely closed.
 - Approximate location is manually entered and not based on a paid IP geolocation API.

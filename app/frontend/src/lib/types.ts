@@ -32,6 +32,10 @@ export interface SearchResponse {
 
 export interface WatchlistItem {
   id: number;
+  collectionId?: number | null;
+  collectionName?: string | null;
+  tagIds: number[];
+  tags: WatchlistTag[];
   displayName: string;
   userQuery: string;
   storeSlug: StoreSlug;
@@ -48,6 +52,21 @@ export interface WatchlistItem {
   latestAvailability?: string | null;
   latestFetchedAt?: string | null;
   belowTarget: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WatchlistTag {
+  id: number;
+  name: string;
+  color: string;
+}
+
+export interface WatchlistCollection {
+  id: number;
+  name: string;
+  color: string;
+  itemCount: number;
   createdAt: string;
   updatedAt: string;
 }
