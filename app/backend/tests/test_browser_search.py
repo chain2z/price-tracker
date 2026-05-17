@@ -44,6 +44,10 @@ def test_browser_search_query_translates_real_thai_store_terms():
     assert browser_search_query("\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "body wash"
     assert browser_search_query("\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19 \u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "vaseline body wash"
     assert browser_search_query("\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g") == "biore sunscreen 50g"
+    assert browser_search_query("\u0e2a\u0e1a\u0e39\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d") == "hand soap"
+    assert browser_search_query("\u0e2a\u0e1a\u0e39\u0e48\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19") == "vaseline soap"
+    assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e01\u0e49\u0e32\u0e19") == "cotton bud"
+    assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19") == "cotton sheet"
 
 
 def test_raw_search_item_maps_to_product_candidate():
@@ -256,6 +260,33 @@ def test_thai_body_wash_query_prefers_shower_products_not_sunscreen():
     assert rows
     assert all("Sunscreen" not in row.title for row in rows)
     assert rows[0].title in {"Vaseline Body Wash Gluta-Hya 425ml", "สบู่เหลวอาบน้ำ 450ml"}
+
+
+def test_problem_thai_queries_match_english_store_titles():
+    hand_soap_rows = select_top_candidates(
+        "\u0e2a\u0e1a\u0e39\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d",
+        [
+            _candidate("Vaseline Body Lotion 400ml", 189),
+            _candidate("Kirei Kirei Foaming Hand Soap 200ml", 51),
+            _candidate("Hygienist Foaming Hand Wash 250ml Bottle", 189),
+        ],
+        limit=3,
+    )
+    cotton_rows = select_top_candidates(
+        "\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19",
+        [
+            _candidate("Evergreen Cotton Pads Silky Smooth 120 Ea", 70),
+            _candidate("Evergreen Cotton Sheet 100 Sheets", 55),
+            _candidate("Ambulance Cotton Bud Bottle 100 Pcs", 55),
+            _candidate("Karisma Round Cotton Pad 80 Pads", 70),
+        ],
+        limit=3,
+    )
+
+    assert len(hand_soap_rows) == 2
+    assert all("Hand" in row.title for row in hand_soap_rows)
+    assert len(cotton_rows) == 3
+    assert all("Cotton Bud" not in row.title for row in cotton_rows)
 
 
 def test_matching_uses_scraper_context_without_polluting_display_title():

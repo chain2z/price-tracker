@@ -121,6 +121,28 @@ def browser_search_query(query: str) -> str:
         parsed_size = parse_size(query)
         parts = [brand, "sunscreen", parsed_size.size_text if parsed_size else None]
         return " ".join(part for part in parts if part)
+    if "hand soap" in normalized or "hand wash" in normalized:
+        brand = detect_brand(query)
+        parsed_size = parse_size(query)
+        parts = [brand, "hand soap", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
+    if "cotton bud" in normalized or "cotton swab" in normalized:
+        parsed_size = parse_size(query)
+        parts = ["cotton bud", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
+    if "cotton sheet" in normalized:
+        parsed_size = parse_size(query)
+        parts = ["cotton sheet", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
+    if "cotton pad" in normalized:
+        parsed_size = parse_size(query)
+        parts = ["cotton pad", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
+    if "soap" in normalized:
+        brand = detect_brand(query)
+        parsed_size = parse_size(query)
+        parts = [brand, "soap", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
     return query
 
 

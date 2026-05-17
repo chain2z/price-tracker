@@ -70,6 +70,21 @@ def _keyword_overlap(query: str, title: str) -> float:
     return len(q & t) / len(q) * 100
 
 
+def _product_intent(value: str) -> str | None:
+    text = normalize_text(value)
+    if "hand soap" in text or "hand wash" in text:
+        return "hand_soap"
+    if "body wash" in text:
+        return "body_wash"
+    if "sunscreen" in text:
+        return "sunscreen"
+    if "cotton bud" in text or "cotton swab" in text:
+        return "cotton_bud"
+    if "cotton pad" in text or "cotton sheet" in text:
+        return "cotton_flat"
+    return None
+
+
 def _reason(name_score: float, size_score: float, query_size: ParsedSize | None, overall_score: float) -> str:
     if (name_score >= 75 or overall_score >= 78 or (name_score >= 50 and overall_score >= 70)) and (not query_size or size_score >= 90):
         return "ชื่อสินค้าใกล้เคียงมาก และขนาดตรงกัน"
@@ -111,6 +126,10 @@ def score_candidate(query: str, candidate: ProductCandidateRaw, category: str | 
 def _has_search_relevance(query: str, scored: ScoredCandidate) -> bool:
     scoring_text = scored.raw.raw_payload.get("matching_text") if isinstance(scored.raw.raw_payload, dict) else None
     scoring_text = scoring_text or scored.raw.title
+    query_intent = _product_intent(query)
+    candidate_intent = _product_intent(scoring_text)
+    if query_intent and candidate_intent and query_intent != candidate_intent:
+        return False
     query_brand = detect_brand(query)
     candidate_brand = scored.raw.brand or detect_brand(scoring_text)
     if query_brand and candidate_brand == query_brand:

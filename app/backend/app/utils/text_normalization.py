@@ -52,6 +52,12 @@ BRAND_ALIASES["vaseline"].append("\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19")
 
 SEARCH_TERM_ALIASES.update(
     {
+        "\u0e2a\u0e1a\u0e39\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d": " hand soap ",
+        "\u0e2a\u0e1a\u0e39\u0e48\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d": " hand soap ",
+        "\u0e42\u0e1f\u0e21\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d": " foaming hand soap ",
+        "\u0e2a\u0e33\u0e25\u0e35\u0e01\u0e49\u0e32\u0e19": " cotton bud ",
+        "\u0e04\u0e31\u0e15\u0e15\u0e2d\u0e19\u0e1a\u0e31\u0e14": " cotton bud ",
+        "\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19": " cotton sheet ",
         "\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33": " body wash ",
         "\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e4d\u0e32": " body wash ",
         "\u0e1a\u0e2d\u0e14\u0e35\u0e49\u0e27\u0e2d\u0e0a": " body wash ",
@@ -61,6 +67,9 @@ SEARCH_TERM_ALIASES.update(
         "\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14": " sunscreen ",
         "\u0e04\u0e23\u0e35\u0e21\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14": " sunscreen ",
         "\u0e42\u0e25\u0e0a\u0e31\u0e48\u0e19\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14": " sunscreen ",
+        "\u0e2a\u0e1a\u0e39\u0e48": " soap ",
+        "\u0e2a\u0e1a\u0e39": " soap ",
+        "\u0e2a\u0e33\u0e25\u0e35": " cotton ",
     }
 )
 
