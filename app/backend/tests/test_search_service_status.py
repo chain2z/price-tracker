@@ -20,17 +20,17 @@ class SlowTopsAdapter(EmptyTopsAdapter):
 
 
 @pytest.mark.asyncio
-async def test_empty_tops_result_reports_loading_instead_of_success():
+async def test_empty_tops_result_reports_no_products_found_in_thai():
     slug, rows, status = await _search_one_store(EmptyTopsAdapter(), "vaseline body wash", None, None, 3)
 
     assert slug == "tops"
     assert rows == []
-    assert status.status == "loading"
-    assert "ท็อปส์" in (status.message or "")
+    assert status.status == "no_products_found"
+    assert status.message == "ไม่พบสินค้าที่ตรงกับคำค้นหาในร้านนี้"
 
 
 @pytest.mark.asyncio
-async def test_tops_timeout_reports_loading(monkeypatch):
+async def test_tops_timeout_reports_timeout_in_thai(monkeypatch):
     monkeypatch.setattr(
         "app.services.search_service.get_settings",
         lambda: type("Settings", (), {"per_store_timeout_seconds": 0.01})(),
@@ -42,4 +42,5 @@ async def test_tops_timeout_reports_loading(monkeypatch):
 
     assert slug == "tops"
     assert rows == []
-    assert status.status == "loading"
+    assert status.status == "timeout"
+    assert status.message == "ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด"

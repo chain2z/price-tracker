@@ -55,6 +55,8 @@ export default function SearchPage() {
   const storeLabel = (slug: StoreSlug) => slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : slug === "bigc" ? "Big C" : slug === "tops" ? "Tops" : "Konvy";
   const storeEmptyMessage = (slug: StoreSlug) => {
     const status = result?.storeStatuses[slug];
+    if (status?.status === "no_products_found") return status.message ?? "ไม่พบสินค้าที่ตรงกับคำค้นหาในร้านนี้";
+    if (status?.status === "adapter_blocked") return status.message ?? "ร้านค้าปฏิเสธหรือบล็อกการค้นหา";
     if (status?.status === "loading") return status.message ?? "กำลังโหลดข้อมูลสินค้า กรุณาลองค้นหาอีกครั้ง";
     if (status?.status === "timeout") return status.message ?? "ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด";
     if (status?.status && status.status !== "success") return status.message ?? "ยังไม่มีข้อมูลจากร้านค้านี้";
@@ -99,7 +101,7 @@ export default function SearchPage() {
         </div>
       )}
 
-      {!result && <div className="empty-state">เริ่มค้นหาเพื่อดูสินค้าจาก mock adapters</div>}
+      {!result && <div className="empty-state">เริ่มค้นหาเพื่อดูสินค้าจากร้านค้าจริง</div>}
 
       {viewMode === "table" && allCandidates.length > 0 && (
         <ProductResultTable candidates={allCandidates} onWatch={setSelectedCandidate} />

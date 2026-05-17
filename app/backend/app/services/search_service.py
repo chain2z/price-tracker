@@ -89,20 +89,18 @@ async def _search_one_store(adapter, query: str, category: str | None, location,
     settings = get_settings()
     try:
         rows = await asyncio.wait_for(adapter.search_products(query, None, location, top_k), timeout=settings.per_store_timeout_seconds)
-        fallback_reason = getattr(adapter, "last_fallback_reason", None)
-        if fallback_reason:
-            return adapter.slug, rows, StoreStatus(status="fallback_mock", message=fallback_reason)
-        if adapter.slug == "tops" and not rows:
-            return adapter.slug, [], StoreStatus(status="loading", message="ท็อปส์กำลังโหลดข้อมูลสินค้า กรุณาลองค้นหาอีกครั้งในอีกสักครู่")
+        if not rows:
+            return adapter.slug, [], StoreStatus(status="no_products_found", message="ไม่พบสินค้าที่ตรงกับคำค้นหาในร้านนี้")
         return adapter.slug, rows, StoreStatus(status="success")
     except asyncio.TimeoutError:
-        if adapter.slug == "tops":
-            return adapter.slug, [], StoreStatus(status="loading", message="ท็อปส์ใช้เวลาค้นหานานกว่าปกติ กรุณาลองค้นหาอีกครั้ง")
         return adapter.slug, [], StoreStatus(status="timeout", message="ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด")
-    except AdapterNotImplementedError:
+    except AdapterNotImplementedError as exc:
+        detail = str(exc).lower()
+        if "blocked" in detail or "access denied" in detail or any(code in detail for code in ("401", "403", "429")):
+            return adapter.slug, [], StoreStatus(status="adapter_blocked", message="ร้านค้าปฏิเสธหรือบล็อกการค้นหา จึงไม่มีข้อมูลสินค้า")
         return adapter.slug, [], StoreStatus(status="adapter_not_implemented", message="ยังไม่ได้เชื่อมต่อร้านค้าจริง")
     except Exception as exc:
-        return adapter.slug, [], StoreStatus(status="unknown_error", message=str(exc))
+        return adapter.slug, [], StoreStatus(status="unknown_error", message=f"เกิดข้อผิดพลาดระหว่างค้นหา: {exc}")
 
 
 async def search_products(

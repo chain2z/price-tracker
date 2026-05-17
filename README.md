@@ -1,12 +1,12 @@
 # Price Tracker
 
-Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, Big C, Tops, and Konvy. This MVP runs locally, stores data in SQLite, uses live Playwright search where available, and falls back to safe mock/catalog data when a store blocks requests.
+Thai desktop price tracking app for comparing product candidates from Lotus's, Watsons, Big C, Tops, and Konvy. This MVP runs locally, stores data in SQLite, uses live Playwright search where available, and reports a Thai store-status reason when a live store search is blocked, times out, or returns no products.
 
 ## Current Status
 
 - Frontend: Tauri scaffold + React + TypeScript + Tailwind CSS + TanStack Query + Zustand + Recharts.
 - Backend: FastAPI + SQLite + SQLModel.
-- Store data: live Playwright search for Lotus's, Big C, Tops, Konvy, and best-effort Watsons, with mock/catalog fallback when blocked.
+- Store data: live Playwright search for Lotus's, Big C, Tops, Konvy, and best-effort Watsons, with Thai status messages when a store is blocked, times out, or returns no products.
 - Notifications: frontend toast messages while the app/backend are open.
 - No login, no cloud backend, no paid services.
 
@@ -14,7 +14,7 @@ Thai desktop price tracking app for comparing product candidates from Lotus's, W
 
 ```text
 app/frontend   React UI and Tauri shell
-app/backend    FastAPI API, SQLite models, services, mock/real adapter boundary
+app/backend    FastAPI API, SQLite models, services, and store adapter boundary
 ```
 
 The frontend talks to `http://127.0.0.1:8000`. The backend initializes `app/backend/price_tracker.db` on startup and seeds store/settings rows.
@@ -100,12 +100,12 @@ All stores implement `StoreAdapter` in `app/backend/app/adapters/base.py`:
 Current adapter behavior:
 
 - Lotus's: tries the live Playwright search page first for real product names, prices, images, and URLs; falls back to the public product sitemap if live search fails.
-- Big C: tries the live Playwright search page first; falls back to mock results if blocked or empty.
-- Watsons: tries the live Playwright search page first; falls back to mock results if the site returns Access Denied.
-- Tops: tries the Lotus-style rendered search page first, then retries with the Watsons-style headed/network-aware search settings before mock fallback.
-- Konvy: tries the Lotus-style rendered search page first, then retries with the Watsons-style headed/network-aware search settings before mock fallback.
+- Big C: tries the live Playwright search page and reports a Thai status reason if blocked, timed out, or empty.
+- Watsons: tries the live Playwright search page and reports a Thai status reason if blocked, timed out, or empty.
+- Tops: tries the rendered search page with the exact Thai query first, then a small Thai-only query fallback for broad product terms when needed.
+- Konvy: tries the live Playwright search page and reports a Thai status reason if blocked, timed out, or empty.
 - Search result count is controlled by the frontend Top K selector and the backend `topK` request field. It defaults to 3 and is capped at 10 per store to keep scraping and caching bounded.
-- To force deterministic mock-only mode, run the backend with `PRICE_TRACKER_USE_MOCK_ADAPTERS=true`.
+- To force deterministic mock-only mode for tests or demos, run the backend with `PRICE_TRACKER_USE_MOCK_ADAPTERS=true`.
 
 Files to edit first for deeper real scraping:
 
@@ -114,14 +114,14 @@ Files to edit first for deeper real scraping:
 - `app/backend/app/adapters/bigc.py`
 - `app/backend/app/adapters/tops.py`
 - `app/backend/app/adapters/konvy.py`
-- `app/backend/app/adapters/__init__.py` for fallback behavior and adapter selection.
+- `app/backend/app/adapters/__init__.py` for adapter selection.
 
 Real scraping requires inspecting each store website/API and respecting terms of service. Price, stock, delivery fee, and membership price may vary by location, promotion, and time.
 
 ## MVP Limitations
 
 - Some live results can still have unknown price if the store page does not expose a price in the rendered product card.
-- Watsons may use mock fallback when its site returns Access Denied.
+- Watsons may return a blocked status when its site returns Access Denied.
 - Local notifications only work while the app is open.
 - No background refresh when the app is completely closed.
 - Approximate location is manually entered and not based on a paid IP geolocation API.

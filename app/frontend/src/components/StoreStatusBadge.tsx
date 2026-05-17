@@ -4,8 +4,12 @@ export default function StoreStatusBadge({ status }: { status?: { status: string
   const label =
     status.status === "success"
       ? "ข้อมูลจริง"
-      : status.status === "fallback_mock"
-        ? "ใช้ข้อมูลสำรอง"
+      : status.status === "no_products_found"
+        ? "ไม่พบสินค้า"
+        : status.status === "timeout"
+          ? "หมดเวลา"
+          : status.status === "adapter_blocked"
+            ? "ร้านค้าบล็อก"
         : status.status === "loading"
           ? "กำลังโหลดข้อมูล"
           : status.status;

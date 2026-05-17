@@ -1,7 +1,6 @@
 import pytest
 
-from app.adapters import FallbackStoreAdapter
-from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
+from app.adapters.base import ProductCandidateRaw
 from app.adapters.browser_search import (
     SearchPageConfig,
     browser_search_query,
@@ -312,42 +311,3 @@ def test_matching_uses_scraper_context_without_polluting_display_title():
     assert len(rows) == 1
     assert rows[0].title == "วาสลีน เฮลธี้ไบรท์400มล.ถุงเติม 1+1"
 
-
-@pytest.mark.asyncio
-async def test_fallback_adapter_uses_mock_rows_when_real_store_is_blocked():
-    class BlockedAdapter(StoreAdapter):
-        slug = "watsons"
-        name = "Watsons Thailand"
-
-        async def search_products(
-            self,
-            query: str,
-            category: str | None = None,
-            location: LocationContext | None = None,
-            limit: int | None = None,
-        ):
-            raise AdapterNotImplementedError("blocked")
-
-        async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None):
-            return None
-
-        async def fetch_price(self, product_url: str, location: LocationContext | None = None):
-            return None
-
-    class FallbackAdapter(BlockedAdapter):
-        async def search_products(
-            self,
-            query: str,
-            category: str | None = None,
-            location: LocationContext | None = None,
-            limit: int | None = None,
-        ):
-            return [_candidate("Vaseline Body Wash 450ml")]
-
-    adapter = FallbackStoreAdapter(BlockedAdapter(), FallbackAdapter())
-
-    rows = await adapter.search_products("vaseline body wash")
-
-    assert len(rows) == 1
-    assert rows[0].raw_payload["fallback_source"] == "mock"
-    assert "blocked" in rows[0].raw_payload["real_adapter_issue"]
