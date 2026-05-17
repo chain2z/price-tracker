@@ -261,6 +261,33 @@ button:disabled {
   margin: 0;
 }
 
+.store-column-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.store-query-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 8px;
+  color: #0f766e;
+  background: #ffffff;
+  border: 1px solid #b9ded6;
+  border-radius: 7px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.store-query-button:hover {
+  background: #e8f5f2;
+}
+
 .store-column-message {
   display: grid;
   min-height: 96px;

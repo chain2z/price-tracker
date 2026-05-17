@@ -38,6 +38,29 @@ def _clamp_top_k(top_k: int | None) -> int:
     return min(max(top_k, 1), 10)
 
 
+def _store_search_urls(query: str, store_slugs: list[str]) -> dict[str, str]:
+    from app.adapters.bigc import BIGC_SEARCH_CONFIG
+    from app.adapters.browser_search import browser_search_query, build_search_url
+    from app.adapters.konvy import KONVY_LOTUS_SEARCH_CONFIG
+    from app.adapters.lotus import LOTUS_SEARCH_CONFIG
+    from app.adapters.tops import TOPS_LOTUS_SEARCH_CONFIG
+    from app.adapters.watsons import WATSONS_SEARCH_CONFIG
+
+    configs = {
+        "lotus": LOTUS_SEARCH_CONFIG,
+        "watsons": WATSONS_SEARCH_CONFIG,
+        "bigc": BIGC_SEARCH_CONFIG,
+        "tops": TOPS_LOTUS_SEARCH_CONFIG,
+        "konvy": KONVY_LOTUS_SEARCH_CONFIG,
+    }
+    live_query = browser_search_query(query)
+    return {
+        slug: build_search_url(configs[slug].url_template, live_query)
+        for slug in store_slugs
+        if slug in configs
+    }
+
+
 def _candidate_out(candidate: ProductCandidate, store_name: str) -> ProductCandidateOut:
     return ProductCandidateOut(
         id=candidate.id or 0,
@@ -165,6 +188,7 @@ async def search_products(
         query=safe_query,
         resultsByStore=results_by_store,
         storeStatuses=statuses,
+        storeSearchUrls=_store_search_urls(query, store_list),
     )
     _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
     return response

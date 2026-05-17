@@ -28,6 +28,7 @@ export interface SearchResponse {
   query: string;
   resultsByStore: Record<StoreSlug, ProductCandidate[]>;
   storeStatuses: Record<StoreSlug, { status: string; message?: string | null }>;
+  storeSearchUrls: Partial<Record<StoreSlug, string>>;
 }
 
 export interface WatchlistItem {

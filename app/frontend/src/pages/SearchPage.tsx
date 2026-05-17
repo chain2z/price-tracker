@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
 import { useMemo, useState, type CSSProperties } from "react";
 import { addToWatchlist, clearSearchCache, searchProducts } from "../lib/api";
+import { openExternal } from "../lib/openExternal";
 import type { ProductCandidate, SearchResponse, StoreSlug } from "../lib/types";
 import ProductCard from "../components/ProductCard";
 import ProductResultTable from "../components/ProductResultTable";
@@ -50,6 +52,7 @@ export default function SearchPage() {
     return Object.values(result.resultsByStore).flat();
   }, [result]);
   const storeGridStyle = { "--store-columns": Math.max(stores.length, 1) } as CSSProperties;
+  const storeLabel = (slug: StoreSlug) => slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : slug === "bigc" ? "Big C" : slug === "tops" ? "Tops" : "Konvy";
   const storeEmptyMessage = (slug: StoreSlug) => {
     const status = result?.storeStatuses[slug];
     if (status?.status === "loading") return status.message ?? "กำลังโหลดข้อมูลสินค้า กรุณาลองค้นหาอีกครั้ง";
@@ -106,7 +109,20 @@ export default function SearchPage() {
         <div className="store-result-grid" style={storeGridStyle}>
           {stores.map((slug) => (
             <div key={slug} className="store-column">
-              <h4>{slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : slug === "bigc" ? "Big C" : slug === "tops" ? "Tops" : "Konvy"}</h4>
+              <div className="store-column-header">
+                <h4>{storeLabel(slug)}</h4>
+                {result.storeSearchUrls[slug] && (
+                  <button
+                    className="store-query-button"
+                    type="button"
+                    title={result.storeSearchUrls[slug]}
+                    onClick={() => openExternal(result.storeSearchUrls[slug] ?? "")}
+                  >
+                    <ExternalLink size={15} />
+                    Query
+                  </button>
+                )}
+              </div>
               {(result.resultsByStore[slug] ?? []).map((candidate) => (
                 <ProductCard key={candidate.id} candidate={candidate} onWatch={setSelectedCandidate} />
               ))}

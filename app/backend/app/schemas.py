@@ -46,6 +46,7 @@ class SearchResponse(BaseModel):
     query: str
     resultsByStore: dict[str, list[ProductCandidateOut]]
     storeStatuses: dict[str, StoreStatus]
+    storeSearchUrls: dict[str, str] = Field(default_factory=dict)
 
 
 class AddWatchlistRequest(BaseModel):
