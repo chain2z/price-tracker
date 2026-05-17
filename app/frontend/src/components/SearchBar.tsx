@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { RotateCcw, Search } from "lucide-react";
 
 interface Props {
   query: string;
@@ -6,10 +6,12 @@ interface Props {
   topK: number;
   onTopKChange: (value: number) => void;
   onSubmit: () => void;
+  onClearCache?: () => void;
   loading?: boolean;
+  clearingCache?: boolean;
 }
 
-export default function SearchBar({ query, onQueryChange, topK, onTopKChange, onSubmit, loading }: Props) {
+export default function SearchBar({ query, onQueryChange, topK, onTopKChange, onSubmit, onClearCache, loading, clearingCache }: Props) {
   return (
     <div className="toolbar">
       <div className="field grow">
@@ -33,6 +35,12 @@ export default function SearchBar({ query, onQueryChange, topK, onTopKChange, on
         <Search size={18} />
         {loading ? "กำลังค้นหา" : "ค้นหา"}
       </button>
+      {onClearCache && (
+        <button className="secondary-button" onClick={onClearCache} disabled={clearingCache} title="Clear search cache">
+          <RotateCcw size={18} />
+          {clearingCache ? "Clearing" : "Clear cache"}
+        </button>
+      )}
     </div>
   );
 }

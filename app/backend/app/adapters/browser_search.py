@@ -1,6 +1,7 @@
 import asyncio
 import os
 import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import quote, unquote, urlparse
@@ -28,6 +29,23 @@ NOISE_WORDS = [
     "คะแนน",
     "รีวิว",
 ]
+LOW_VALUE_TITLE_PATTERNS = [
+    r"^tops\s+prime\s+only!?$",
+    r"^prime\s+only!?$",
+    r"^member\s+only!?$",
+]
+THAI_BODY_WASH_TERMS = (
+    "\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33",
+    "\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e4d\u0e32",
+    "\u0e1a\u0e2d\u0e14\u0e35\u0e49\u0e27\u0e2d\u0e0a",
+    "\u0e2a\u0e1a\u0e39\u0e48\u0e40\u0e2b\u0e25\u0e27",
+    "\u0e40\u0e08\u0e25\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33",
+)
+THAI_SUNSCREEN_TERMS = (
+    "\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14",
+    "\u0e04\u0e23\u0e35\u0e21\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14",
+    "\u0e42\u0e25\u0e0a\u0e31\u0e48\u0e19\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14",
+)
 
 
 @dataclass(frozen=True)
@@ -80,10 +98,29 @@ def build_search_url(template: str, query: str) -> str:
 
 
 def browser_search_query(query: str) -> str:
+    raw_query = unicodedata.normalize("NFC", query).lower()
+    if any(term in raw_query for term in THAI_BODY_WASH_TERMS):
+        brand = detect_brand(query)
+        parsed_size = parse_size(query)
+        parts = [brand, "body wash", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
+    if any(term in raw_query for term in THAI_SUNSCREEN_TERMS):
+        brand = detect_brand(query)
+        parsed_size = parse_size(query)
+        parts = [brand, "sunscreen", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
+
     normalized = normalize_text(query)
     if "body wash" in normalized:
         brand = detect_brand(query)
-        return f"{brand} body wash" if brand else "body wash"
+        parsed_size = parse_size(query)
+        parts = [brand, "body wash", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
+    if "sunscreen" in normalized:
+        brand = detect_brand(query)
+        parsed_size = parse_size(query)
+        parts = [brand, "sunscreen", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
     return query
 
 
@@ -277,6 +314,7 @@ def normalize_product_name(raw_name: str, raw_text: str) -> str:
     if not name or len(name) < 5:
         name = raw_text
 
+    name = re.sub(r"^(?:\u0e1f\u0e23\u0e35|free)\s+", " ", name, flags=re.IGNORECASE)
     name = re.sub(r"\b\d(?:\.\d)?\s*/\s*5(?:\.0)?\b", " ", name)
     name = re.sub(r"\s+-\d{1,2}%", " ", name)
     name = re.sub(r"\u0e3f\s*[0-9,]+(?:\.\d{1,2})?", " ", name)
@@ -310,6 +348,8 @@ def title_from_product_url(product_url: str) -> str:
 
 def _best_title(visible_title: str, product_url: str) -> str:
     url_title = title_from_product_url(product_url)
+    if url_title and any(re.search(pattern, visible_title, flags=re.IGNORECASE) for pattern in LOW_VALUE_TITLE_PATTERNS):
+        return url_title
     if not visible_title:
         return url_title
     if url_title and re.search(r"[a-zA-Z]", url_title) and not re.search(r"[a-zA-Z]", visible_title):

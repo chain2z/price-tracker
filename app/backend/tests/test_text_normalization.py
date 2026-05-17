@@ -3,3 +3,8 @@ from app.utils.text_normalization import normalize_text
 
 def test_thai_body_wash_normalization_does_not_hang():
     assert normalize_text("ครีมอาบน้ำ") == "body wash"
+
+
+def test_real_thai_body_wash_and_sunscreen_terms_normalize():
+    assert normalize_text("\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "body wash"
+    assert normalize_text("\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g") == "sunscreen biore 50g"

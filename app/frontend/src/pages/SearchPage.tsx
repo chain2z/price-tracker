@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState, type CSSProperties } from "react";
-import { addToWatchlist, searchProducts } from "../lib/api";
+import { addToWatchlist, clearSearchCache, searchProducts } from "../lib/api";
 import type { ProductCandidate, SearchResponse, StoreSlug } from "../lib/types";
 import ProductCard from "../components/ProductCard";
 import ProductResultTable from "../components/ProductResultTable";
@@ -23,6 +23,12 @@ export default function SearchPage() {
     mutationFn: () => searchProducts({ query, stores, topK }),
     onSuccess: setResult,
     onError: () => showToast("ค้นหาไม่สำเร็จ กรุณาตรวจสอบว่า backend เปิดอยู่", "error")
+  });
+
+  const clearCacheMutation = useMutation({
+    mutationFn: clearSearchCache,
+    onSuccess: (payload) => showToast(`Cleared ${payload.cleared} cached search${payload.cleared === 1 ? "" : "es"}`, "success"),
+    onError: () => showToast("Could not clear search cache", "error")
   });
 
   const addMutation = useMutation({
@@ -71,7 +77,9 @@ export default function SearchPage() {
         topK={topK}
         onTopKChange={setTopK}
         onSubmit={() => searchMutation.mutate()}
+        onClearCache={() => clearCacheMutation.mutate()}
         loading={searchMutation.isPending}
+        clearingCache={clearCacheMutation.isPending}
       />
       <StoreFilter selected={stores} onChange={setStores} />
 

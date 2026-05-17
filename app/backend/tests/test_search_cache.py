@@ -52,3 +52,23 @@ def test_search_cache_keys_include_top_k():
         assert client.post("/api/search", json={**payload, "topK": 5}).status_code == 200
 
     assert len(_SEARCH_CACHE) == 2
+
+
+def test_search_cache_clear_endpoint_removes_cached_entries():
+    _SEARCH_CACHE.clear()
+    with TestClient(app) as client:
+        assert client.post(
+            "/api/search",
+            json={
+                "query": "vaseline body wash",
+                "stores": ["lotus", "watsons", "bigc"],
+                "topK": 3,
+            },
+        ).status_code == 200
+        assert len(_SEARCH_CACHE) == 1
+
+        response = client.post("/api/search/cache/clear")
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "cleared": 1}
+    assert len(_SEARCH_CACHE) == 0

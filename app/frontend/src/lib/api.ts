@@ -37,6 +37,10 @@ export function searchProducts(input: { query: string; category?: string; stores
   });
 }
 
+export function clearSearchCache() {
+  return request<{ ok: boolean; cleared: number }>("/api/search/cache/clear", { method: "POST" });
+}
+
 export function getWatchlist() {
   return request<WatchlistItem[]>("/api/watchlist");
 }

@@ -42,6 +42,29 @@ SEARCH_TERM_ALIASES = {
 }
 
 
+BRAND_ALIASES["dove"].append("\u0e42\u0e14\u0e1f")
+BRAND_ALIASES["nivea"].append("\u0e19\u0e35\u0e40\u0e27\u0e35\u0e22")
+BRAND_ALIASES["colgate"].append("\u0e04\u0e2d\u0e25\u0e40\u0e01\u0e15")
+BRAND_ALIASES["biore"].append("\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23")
+BRAND_ALIASES["l'oreal"].append("\u0e25\u0e2d\u0e23\u0e35\u0e2d\u0e31\u0e25")
+BRAND_ALIASES["garnier"].append("\u0e01\u0e32\u0e23\u0e4c\u0e19\u0e34\u0e40\u0e22\u0e48")
+BRAND_ALIASES["vaseline"].append("\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19")
+
+SEARCH_TERM_ALIASES.update(
+    {
+        "\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33": " body wash ",
+        "\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e4d\u0e32": " body wash ",
+        "\u0e1a\u0e2d\u0e14\u0e35\u0e49\u0e27\u0e2d\u0e0a": " body wash ",
+        "\u0e1a\u0e2d\u0e14\u0e35\u0e49 \u0e27\u0e2d\u0e0a": " body wash ",
+        "\u0e2a\u0e1a\u0e39\u0e48\u0e40\u0e2b\u0e25\u0e27": " body wash ",
+        "\u0e40\u0e08\u0e25\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33": " body wash ",
+        "\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14": " sunscreen ",
+        "\u0e04\u0e23\u0e35\u0e21\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14": " sunscreen ",
+        "\u0e42\u0e25\u0e0a\u0e31\u0e48\u0e19\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14": " sunscreen ",
+    }
+)
+
+
 def normalize_text(value: str | None) -> str:
     if not value:
         return ""
@@ -57,6 +80,10 @@ def normalize_text(value: str | None) -> str:
         text = re.sub(r"\s+", " ", text).strip()
     for source, replacement in SEARCH_TERM_ALIASES.items():
         text = text.replace(source, replacement)
+    for canonical, aliases in BRAND_ALIASES.items():
+        for alias in aliases:
+            if alias != canonical:
+                text = text.replace(alias, f" {canonical} ")
     for filler in MARKETING_FILLER:
         if has_thai:
             text = text.replace(filler, " ")

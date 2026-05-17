@@ -40,6 +40,12 @@ def test_browser_search_query_translates_thai_body_wash_intent():
     assert browser_search_query("วาสลีน ครีมอาบน้ำ") == "vaseline body wash"
 
 
+def test_browser_search_query_translates_real_thai_store_terms():
+    assert browser_search_query("\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "body wash"
+    assert browser_search_query("\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19 \u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "vaseline body wash"
+    assert browser_search_query("\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g") == "biore sunscreen 50g"
+
+
 def test_raw_search_item_maps_to_product_candidate():
     config = SearchPageConfig(
         store_slug="bigc",
@@ -114,6 +120,29 @@ def test_tops_card_text_maps_price_and_keeps_url_title():
     assert row.raw_payload["source"] == "tops_playwright_search"
 
 
+def test_tops_prime_badge_uses_product_url_title():
+    config = SearchPageConfig(
+        store_slug="tops",
+        store_name="Tops Thailand",
+        url_template="https://www.tops.co.th/th/search/{query}",
+        source_label="tops_playwright_search",
+    )
+    row = raw_search_item_to_candidate(
+        config,
+        {
+            "product_url": "https://www.tops.co.th/th/biore-uv-aqua-rich-watery-essence-lotion-sunscreen-spf50-50g-8851818225954",
+            "image_url": "",
+            "raw_name": "Tops Prime Only!",
+            "raw_text": "Tops Prime Only! Biore UV Aqua Rich Watery Essence Lotion Sunscreen SPF50 50g \u0e3f356 \u0e3f420",
+            "search_url": "https://www.tops.co.th/th/search/biore%20sunscreen",
+        },
+    )
+
+    assert row is not None
+    assert row.title == "Biore UV Aqua Rich Watery Essence Lotion Sunscreen Spf50 50g"
+    assert row.current_price == 356
+
+
 def test_konvy_rating_and_discount_text_are_removed_from_title():
     config = SearchPageConfig(
         store_slug="konvy",
@@ -135,6 +164,29 @@ def test_konvy_rating_and_discount_text_are_removed_from_title():
     assert row is not None
     assert row.title == "Vaseline Body Wash Luminous Glow Glutaglow 10X Niacinamide 425ml"
     assert row.current_price == 129
+
+
+def test_konvy_leading_free_promo_badge_is_removed_from_title():
+    config = SearchPageConfig(
+        store_slug="konvy",
+        store_name="Konvy",
+        url_template="https://www.konvy.com/list/?title={query}",
+        source_label="konvy_playwright_search",
+    )
+    row = raw_search_item_to_candidate(
+        config,
+        {
+            "product_url": "https://www.konvy.com/vaseline/vaseline-skin-expert-plus-healthy-bright-body-wash-%5b400ml-x-2pcs%5d-93333.html",
+            "image_url": "https://img.example.test/product.jpg",
+            "raw_name": "\u0e1f\u0e23\u0e35 Vaseline Skin Expert Plus Healthy Bright Body Wash [400ml x 2pcs]",
+            "raw_text": "\u0e1f\u0e23\u0e35 Vaseline Skin Expert Plus Healthy Bright Body Wash [400ml x 2pcs] 4.9 / 5.0 \u0e3f179 -10%",
+            "search_url": "https://www.konvy.com/list/?title=vaseline%20body%20wash",
+        },
+    )
+
+    assert row is not None
+    assert row.title == "Vaseline Skin Expert Plus Healthy Bright Body Wash [400ml x 2pcs]"
+    assert row.current_price == 179
 
 
 def test_watsons_json_product_maps_to_candidate_with_price_and_url():

@@ -25,6 +25,12 @@ class CacheEntry:
 _SEARCH_CACHE: dict[str, CacheEntry] = {}
 
 
+def clear_search_cache() -> int:
+    count = len(_SEARCH_CACHE)
+    _SEARCH_CACHE.clear()
+    return count
+
+
 def _clamp_top_k(top_k: int | None) -> int:
     settings = get_settings()
     if top_k is None:
