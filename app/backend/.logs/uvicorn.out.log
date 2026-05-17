@@ -1,5 +1,20 @@
-INFO:     127.0.0.1:65317 - "GET /health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:54949 - "POST /api/search HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59011 - "OPTIONS /api/search HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59011 - "POST /api/search HTTP/1.1" 200 OK
-INFO:     127.0.0.1:51157 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:58906 - "GET /health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62483 - "OPTIONS /api/search/cache/clear HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62483 - "POST /api/search/cache/clear HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61160 - "OPTIONS /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:61160 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51732 - "OPTIONS /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51732 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51732 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:62718 - "POST /api/search HTTP/1.1" 200 OK
+ INFO:     127.0.0.1:51016 - "GET /health HTTP/1.1" 200 OK
+ INFO:     127.0.0.1:65193 - "OPTIONS /api/search/cache/clear HTTP/1.1" 200 OK
+INFO:     127.0.0.1:65193 - "POST /api/search/cache/clear HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49343 - "OPTIONS /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49343 - "POST /api/search HTTP/1.1" 200 OK
+ INFO:     127.0.0.1:51292 - "OPTIONS /api/search HTTP/1.1" 200 OK
+ INFO:     127.0.0.1:50725 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:49405 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:57829 - "POST /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54227 - "OPTIONS /api/search HTTP/1.1" 200 OK
+INFO:     127.0.0.1:54227 - "POST /api/search HTTP/1.1" 200 OK
