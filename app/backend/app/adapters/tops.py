@@ -1,4 +1,5 @@
 import asyncio
+import os
 
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
 from app.adapters.browser_search import (
@@ -173,6 +174,8 @@ class TopsAdapter(StoreAdapter):
             rows = await scrape_tops_search(query, result_limit)
             if rows:
                 return rows
+            if os.getenv("PRICE_TRACKER_TOPS_SLOW_FALLBACK") != "true":
+                return []
         except Exception as exc:
             first_error = first_error or exc
 

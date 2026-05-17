@@ -121,6 +121,10 @@ def browser_search_query(query: str) -> str:
         parsed_size = parse_size(query)
         parts = [brand, "sunscreen", parsed_size.size_text if parsed_size else None]
         return " ".join(part for part in parts if part)
+    if "chili sauce" in normalized or "chilli sauce" in normalized or "sriracha" in normalized:
+        parsed_size = parse_size(query)
+        parts = ["chili sauce", parsed_size.size_text if parsed_size else None]
+        return " ".join(part for part in parts if part)
     if "hand soap" in normalized or "hand wash" in normalized:
         brand = detect_brand(query)
         parsed_size = parse_size(query)

@@ -78,6 +78,8 @@ def _product_intent(value: str) -> str | None:
         return "body_wash"
     if "sunscreen" in text:
         return "sunscreen"
+    if "chili sauce" in text or "chilli sauce" in text or "sriracha" in text:
+        return "chili_sauce"
     if "cotton bud" in text or "cotton swab" in text:
         return "cotton_bud"
     if "cotton pad" in text or "cotton sheet" in text:

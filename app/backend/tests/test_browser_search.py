@@ -48,6 +48,9 @@ def test_browser_search_query_translates_real_thai_store_terms():
     assert browser_search_query("\u0e2a\u0e1a\u0e39\u0e48\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19") == "vaseline soap"
     assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e01\u0e49\u0e32\u0e19") == "cotton bud"
     assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19") == "cotton sheet"
+    assert browser_search_query(
+        "\u0e40\u0e2a\u0e37\u0e2d\u0e23\u0e49\u0e2d\u0e07\u0e44\u0e2b\u0e49 \u0e0b\u0e2d\u0e2a\u0e1e\u0e23\u0e34\u0e01"
+    ) == "chili sauce"
 
 
 def test_raw_search_item_maps_to_product_candidate():
