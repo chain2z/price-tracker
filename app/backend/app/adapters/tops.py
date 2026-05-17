@@ -1,5 +1,6 @@
 import asyncio
 import os
+import unicodedata
 
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
 from app.adapters.browser_search import (
@@ -46,15 +47,33 @@ TOPS_WATSONS_SEARCH_CONFIG = SearchPageConfig(
     json_response_markers=("_next/data", "product", "search"),
 )
 
+TOPS_THAI_FALLBACK_TERMS = (
+    "\u0e0b\u0e2d\u0e2a\u0e1e\u0e23\u0e34\u0e01",
+    "\u0e2a\u0e1a\u0e39\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d",
+    "\u0e2a\u0e1a\u0e39\u0e48\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d",
+    "\u0e2a\u0e33\u0e25\u0e35\u0e01\u0e49\u0e32\u0e19",
+    "\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19",
+)
 
-def _scrape_tops_search_sync(query: str, limit: int) -> list[ProductCandidateRaw]:
+
+def tops_search_queries(query: str) -> list[str]:
+    primary = browser_search_query(query)
+    variants = [primary]
+    normalized_query = unicodedata.normalize("NFC", query).strip()
+    for term in TOPS_THAI_FALLBACK_TERMS:
+        if term in normalized_query and term != normalized_query and term not in variants:
+            variants.append(term)
+    return variants
+
+
+def _scrape_tops_search_sync(query: str, limit: int, live_query_override: str | None = None) -> list[ProductCandidateRaw]:
     try:
         from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise AdapterNotImplementedError("Playwright is not installed for the backend environment.") from exc
 
-    live_query = browser_search_query(query)
+    live_query = live_query_override or browser_search_query(query)
     search_url = build_search_url(TOPS_LOTUS_SEARCH_CONFIG.url_template, live_query)
     selector = ", ".join(TOPS_LOTUS_SEARCH_CONFIG.product_link_selectors)
 
@@ -153,8 +172,8 @@ def _scrape_tops_search_sync(query: str, limit: int) -> list[ProductCandidateRaw
     return select_top_candidates(query, dedupe_candidates(candidates), limit=limit)
 
 
-async def scrape_tops_search(query: str, limit: int) -> list[ProductCandidateRaw]:
-    return await asyncio.to_thread(_scrape_tops_search_sync, query, limit)
+async def scrape_tops_search(query: str, limit: int, live_query: str | None = None) -> list[ProductCandidateRaw]:
+    return await asyncio.to_thread(_scrape_tops_search_sync, query, limit, live_query)
 
 
 class TopsAdapter(StoreAdapter):
@@ -170,14 +189,15 @@ class TopsAdapter(StoreAdapter):
     ) -> list[ProductCandidateRaw]:
         result_limit = limit or 3
         first_error: Exception | None = None
-        try:
-            rows = await scrape_tops_search(query, result_limit)
-            if rows:
-                return rows
-            if os.getenv("PRICE_TRACKER_TOPS_SLOW_FALLBACK") != "true":
-                return []
-        except Exception as exc:
-            first_error = first_error or exc
+        for live_query in tops_search_queries(query):
+            try:
+                rows = await scrape_tops_search(query, result_limit, live_query=live_query)
+                if rows:
+                    return rows
+            except Exception as exc:
+                first_error = first_error or exc
+        if os.getenv("PRICE_TRACKER_TOPS_SLOW_FALLBACK") != "true":
+            return []
 
         for config in (TOPS_LOTUS_SEARCH_CONFIG, TOPS_WATSONS_SEARCH_CONFIG):
             try:

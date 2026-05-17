@@ -35,22 +35,22 @@ def test_search_url_builders_encode_spaces_as_percent_20():
     ) == "https://www.watsons.co.th/th/search?text=vaseline%20body%20wash&useDefaultSearch=false&brandRedirect=true"
 
 
-def test_browser_search_query_translates_thai_body_wash_intent():
-    assert browser_search_query("ครีมอาบน้ำ") == "body wash"
-    assert browser_search_query("วาสลีน ครีมอาบน้ำ") == "vaseline body wash"
+def test_browser_search_query_keeps_thai_body_wash_intent_for_official_search():
+    assert browser_search_query("ครีมอาบน้ำ") == "ครีมอาบน้ำ"
+    assert browser_search_query("วาสลีน ครีมอาบน้ำ") == "วาสลีน ครีมอาบน้ำ"
 
 
-def test_browser_search_query_translates_real_thai_store_terms():
-    assert browser_search_query("\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "body wash"
-    assert browser_search_query("\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19 \u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "vaseline body wash"
-    assert browser_search_query("\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g") == "biore sunscreen 50g"
-    assert browser_search_query("\u0e2a\u0e1a\u0e39\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d") == "hand soap"
-    assert browser_search_query("\u0e2a\u0e1a\u0e39\u0e48\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19") == "vaseline soap"
-    assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e01\u0e49\u0e32\u0e19") == "cotton bud"
-    assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19") == "cotton sheet"
+def test_browser_search_query_keeps_real_thai_store_terms_for_official_search():
+    assert browser_search_query("\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "\u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33"
+    assert browser_search_query("\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19 \u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33") == "\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19 \u0e04\u0e23\u0e35\u0e21\u0e2d\u0e32\u0e1a\u0e19\u0e49\u0e33"
+    assert browser_search_query("\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g") == "\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g"
+    assert browser_search_query("\u0e2a\u0e1a\u0e39\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d") == "\u0e2a\u0e1a\u0e39\u0e25\u0e49\u0e32\u0e07\u0e21\u0e37\u0e2d"
+    assert browser_search_query("\u0e2a\u0e1a\u0e39\u0e48\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19") == "\u0e2a\u0e1a\u0e39\u0e48\u0e27\u0e32\u0e2a\u0e25\u0e35\u0e19"
+    assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e01\u0e49\u0e32\u0e19") == "\u0e2a\u0e33\u0e25\u0e35\u0e01\u0e49\u0e32\u0e19"
+    assert browser_search_query("\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19") == "\u0e2a\u0e33\u0e25\u0e35\u0e41\u0e1c\u0e48\u0e19"
     assert browser_search_query(
         "\u0e40\u0e2a\u0e37\u0e2d\u0e23\u0e49\u0e2d\u0e07\u0e44\u0e2b\u0e49 \u0e0b\u0e2d\u0e2a\u0e1e\u0e23\u0e34\u0e01"
-    ) == "chili sauce"
+    ) == "\u0e40\u0e2a\u0e37\u0e2d\u0e23\u0e49\u0e2d\u0e07\u0e44\u0e2b\u0e49 \u0e0b\u0e2d\u0e2a\u0e1e\u0e23\u0e34\u0e01"
 
 
 def test_raw_search_item_maps_to_product_candidate():

@@ -46,6 +46,7 @@ THAI_SUNSCREEN_TERMS = (
     "\u0e04\u0e23\u0e35\u0e21\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14",
     "\u0e42\u0e25\u0e0a\u0e31\u0e48\u0e19\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14",
 )
+THAI_TEXT_RE = re.compile(r"[\u0e00-\u0e7f]")
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,8 @@ def build_search_url(template: str, query: str) -> str:
 
 def browser_search_query(query: str) -> str:
     raw_query = unicodedata.normalize("NFC", query).lower()
+    if THAI_TEXT_RE.search(raw_query):
+        return query
     if any(term in raw_query for term in THAI_BODY_WASH_TERMS):
         brand = detect_brand(query)
         parsed_size = parse_size(query)
