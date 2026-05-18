@@ -5,6 +5,7 @@ from app.adapters.browser_search import (
     SearchPageConfig,
     browser_search_query,
     build_search_url,
+    dedupe_candidates,
     raw_search_item_to_candidate,
     walk_json_for_candidates,
     select_top_candidates,
@@ -228,6 +229,59 @@ def test_watsons_json_product_maps_to_candidate_with_price_and_url():
     assert rows[0].current_price == 199
     assert rows[0].original_price == 259
     assert rows[0].brand == "Vaseline"
+
+
+def test_watsons_json_ignores_query_reference_without_product_data():
+    config = SearchPageConfig(
+        store_slug="watsons",
+        store_name="Watsons Thailand",
+        url_template="https://www.watsons.co.th/th/search?text={query}&useDefaultSearch=false&brandRedirect=true",
+        source_label="watsons_playwright_search",
+    )
+
+    rows = walk_json_for_candidates(
+        config,
+        {
+            "products": [
+                {
+                    "name": "ยาสีฟัน",
+                    "code": "041501",
+                },
+                {
+                    "name": "สปาร์คเคิล ยาสีฟัน ไวท์ 120 กรัม",
+                    "code": "BP_209927",
+                    "price": {"value": 125},
+                    "images": [{"url": "/medias/toothpaste.jpg"}],
+                },
+            ]
+        },
+        "network-json:test",
+        "https://www.watsons.co.th/th/search?text=%E0%B8%A2%E0%B8%B2%E0%B8%AA%E0%B8%B5%E0%B8%9F%E0%B8%B1%E0%B8%99",
+    )
+
+    assert [row.title for row in rows] == ["สปาร์คเคิล ยาสีฟัน ไวท์ 120 กรัม"]
+
+
+def test_watsons_dedupe_merges_slug_and_short_bp_urls():
+    rich = ProductCandidateRaw(
+        store_slug="watsons",
+        store_name="Watsons Thailand",
+        title="สปาร์คเคิล ยาสีฟัน ไวท์ 120 กรัม",
+        product_url="https://www.watsons.co.th/sparkle-toothpaste/p/BP_209927",
+        current_price=125,
+        image_url="https://medias.watsons.co.th/publishing/WTCTH-209927-front-prodcat.png",
+    )
+    sparse = ProductCandidateRaw(
+        store_slug="watsons",
+        store_name="Watsons Thailand",
+        title="สปาร์คเคิล ยาสีฟัน ไวท์ 120 กรัม",
+        product_url="https://www.watsons.co.th/th/p/BP_209927",
+        current_price=125,
+    )
+
+    rows = dedupe_candidates([sparse, rich])
+
+    assert rows == [rich]
 
 
 def test_select_top_candidates_returns_at_most_three_relevant_rows():

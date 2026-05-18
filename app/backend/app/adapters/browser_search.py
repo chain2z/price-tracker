@@ -214,6 +214,16 @@ def _first_price(obj: dict[str, Any], keys: list[str]) -> float | None:
     return None
 
 
+def _watsons_product_code(value: str) -> str | None:
+    match = re.search(r"(?:^|/)BP_(\d+)(?:$|[/?#])", value, flags=re.IGNORECASE)
+    if match:
+        return match.group(1)
+    match = re.fullmatch(r"BP_(\d+)|(\d{4,})", value.strip(), flags=re.IGNORECASE)
+    if match:
+        return match.group(1) or match.group(2)
+    return None
+
+
 def _image_from_json(obj: dict[str, Any], base_url: str) -> str:
     for key in ["image", "imageUrl", "thumbnail", "thumbnailUrl", "mainImage", "picture"]:
         value = obj.get(key)
@@ -262,6 +272,8 @@ def raw_json_item_to_candidate(config: SearchPageConfig, obj: dict[str, Any], so
     code_like = bool(code and (code.startswith("BP_") or re.match(r"^\d{4,}$", code)))
     has_product_fields = bool(title and (current_price > 0 or image_url or product_url or code_like))
     if not (has_product_fields or product_url_like):
+        return None
+    if config.store_slug == "watsons" and code_like and current_price <= 0 and not image_url:
         return None
 
     if not title:
@@ -326,7 +338,10 @@ def walk_json_for_candidates(config: SearchPageConfig, data: Any, source: str, s
 def dedupe_candidates(candidates: list[ProductCandidateRaw]) -> list[ProductCandidateRaw]:
     deduped: dict[str, ProductCandidateRaw] = {}
     for candidate in candidates:
-        key = candidate.product_url or candidate.title.lower()
+        if candidate.store_slug == "watsons":
+            key = _watsons_product_code(candidate.product_url) or candidate.product_url or candidate.title.lower()
+        else:
+            key = candidate.product_url or candidate.title.lower()
         existing = deduped.get(key)
         if existing is None:
             deduped[key] = candidate

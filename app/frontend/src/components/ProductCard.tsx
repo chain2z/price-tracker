@@ -18,9 +18,6 @@ export default function ProductCard({ candidate, onWatch }: { candidate: Product
         <p className="muted">{[candidate.brand, candidate.sizeText].filter(Boolean).join(" · ") || "ไม่ระบุแบรนด์/ขนาด"}</p>
         <div className="price-grid">
           <PriceBadge label="ราคาปัจจุบัน" value={candidate.currentPrice} strong />
-          <PriceBadge label="ราคาปกติ" value={candidate.originalPrice} />
-          <PriceBadge label="ราคาโปรโมชัน" value={candidate.promotionPrice} />
-          <PriceBadge label="ราคาสมาชิก" value={candidate.memberPrice} />
         </div>
         <div className="detail-grid">
           <span>ค่าจัดส่ง: {deliveryLabel(candidate.deliveryFee, candidate.deliveryFeeStatus)}</span>
