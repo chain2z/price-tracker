@@ -41,6 +41,27 @@ export type SearchStreamEvent =
     }
   | { type: "done"; response: SearchResponse };
 
+export interface MultiSearchStartItem {
+  itemId: string;
+  query: string;
+  sessionId: number;
+  resultsByStore: Record<StoreSlug, ProductCandidate[]>;
+  storeStatuses: Record<StoreSlug, { status: string; message?: string | null }>;
+  storeSearchUrls: Partial<Record<StoreSlug, string>>;
+}
+
+export type MultiSearchStreamEvent =
+  | { type: "multi_start"; items: MultiSearchStartItem[] }
+  | {
+      type: "multi_store_result";
+      itemId: string;
+      storeSlug: StoreSlug;
+      results: ProductCandidate[];
+      status: { status: string; message?: string | null };
+    }
+  | { type: "multi_item_done"; itemId: string; response: SearchResponse }
+  | { type: "multi_done"; responses: Record<string, SearchResponse> };
+
 export interface WatchlistItem {
   id: number;
   collectionId?: number | null;

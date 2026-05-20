@@ -1,5 +1,6 @@
 import type {
   AppSettings,
+  MultiSearchStreamEvent,
   PriceSnapshot,
   RefreshResponse,
   SearchResponse,
@@ -84,6 +85,57 @@ export async function searchProductsStream(
 
   if (!finalResponse) throw new Error("Search stream ended before completion");
   return finalResponse;
+}
+
+export async function searchProductsMultiStream(
+  input: { items: Array<{ itemId: string; query: string }>; category?: string; stores: StoreSlug[]; topK?: number },
+  onEvent: (event: MultiSearchStreamEvent) => void,
+  signal?: AbortSignal
+) {
+  const response = await fetch(`${API_BASE}/api/search/multi/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: jsonBody({
+      ...input,
+      items: input.items.map((item) => ({ ...item, query: encodeURIComponent(item.query) }))
+    }),
+    signal
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(detail || "Multi-search failed");
+  }
+  if (!response.body) throw new Error("Multi-search stream is not available");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalResponses: Record<string, SearchResponse> | null = null;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const event = JSON.parse(trimmed) as MultiSearchStreamEvent;
+      onEvent(event);
+      if (event.type === "multi_done") finalResponses = event.responses;
+    }
+  }
+
+  const trailing = buffer.trim();
+  if (trailing) {
+    const event = JSON.parse(trailing) as MultiSearchStreamEvent;
+    onEvent(event);
+    if (event.type === "multi_done") finalResponses = event.responses;
+  }
+
+  if (!finalResponses) throw new Error("Multi-search stream ended before completion");
+  return finalResponses;
 }
 
 export function clearSearchCache() {

@@ -304,6 +304,20 @@ class LotusAdapter(StoreAdapter):
         ]
         return select_top_candidates(query, candidates, limit=limit)
 
+    def _api_query_variants(self, query: str) -> list[str]:
+        variants: list[str] = []
+        normalized_query = normalize_text(query)
+        brand = detect_brand(query)
+        brand_first_query = ""
+        if brand and normalized_query:
+            tokens = [token for token in normalized_query.split() if token != brand]
+            brand_first_query = " ".join([brand, *tokens])
+        for value in (query, normalized_query, brand_first_query):
+            value = value.strip()
+            if value and value not in variants:
+                variants.append(value)
+        return variants
+
     def _to_raw_candidate(self, product: LotusSitemapProduct) -> ProductCandidateRaw:
         parsed_size = parse_size(product.title)
         return ProductCandidateRaw(
@@ -333,12 +347,13 @@ class LotusAdapter(StoreAdapter):
         limit: int | None = None,
     ) -> list[ProductCandidateRaw]:
         result_limit = limit or 3
-        try:
-            api_rows = await self._search_api_products(query, result_limit)
-            if api_rows:
-                return api_rows
-        except Exception:
-            pass
+        for api_query in self._api_query_variants(query):
+            try:
+                api_rows = await self._search_api_products(api_query, result_limit)
+                if api_rows:
+                    return api_rows
+            except Exception:
+                pass
 
         try:
             live_rows = await scrape_search_page(query, LOTUS_SEARCH_CONFIG, limit=result_limit)

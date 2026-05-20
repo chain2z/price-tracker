@@ -1,79 +1,178 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Plus, RotateCcw, Search, ShoppingBag, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState, type CSSProperties } from "react";
-import { addToWatchlist, clearSearchCache, searchProductsStream } from "../lib/api";
+import { addToWatchlist, clearSearchCache, searchProductsMultiStream } from "../lib/api";
 import { openExternal } from "../lib/openExternal";
 import type { ProductCandidate, SearchResponse, StoreSlug } from "../lib/types";
 import ProductCard from "../components/ProductCard";
 import ProductResultTable from "../components/ProductResultTable";
-import SearchBar from "../components/SearchBar";
 import StoreFilter, { storeOptions } from "../components/StoreFilter";
 import StoreStatusBadge from "../components/StoreStatusBadge";
 import TargetPriceDialog from "../components/TargetPriceDialog";
 import { useUiStore } from "../stores/uiStore";
 
+interface SearchItem {
+  id: string;
+  query: string;
+}
+
+type CardSortMode = "recommended" | "price_asc" | "price_desc" | "discount_desc" | "name_asc";
+
 const allStoreSlugs = storeOptions.map((store) => store.slug);
+const newItemId = () => (crypto.randomUUID ? crypto.randomUUID() : `item-${Date.now()}-${Math.random().toString(16).slice(2)}`);
+const shopeeShopIds: Partial<Record<StoreSlug, string>> = {
+  lotus: "144046792",
+  watsons: "31092295",
+  bigc: "26978286",
+  tops: "872355910",
+  konvy: "70998059"
+};
+const shopeeShopSearchUrl = (storeSlug: StoreSlug, query: string) => {
+  const shopId = shopeeShopIds[storeSlug];
+  if (!shopId) return "";
+  return `https://shopee.co.th/search?keyword=${encodeURIComponent(query.trim())}&shop=${shopId}`;
+};
+
+function emptyStoreMap(stores: StoreSlug[]) {
+  return Object.fromEntries(stores.map((slug) => [slug, []])) as unknown as Record<StoreSlug, ProductCandidate[]>;
+}
+
+function emptyStatusMap(stores: StoreSlug[], status = "loading") {
+  return Object.fromEntries(stores.map((slug) => [slug, { status }])) as unknown as SearchResponse["storeStatuses"];
+}
+
+function itemResponse(item: SearchItem, stores: StoreSlug[], status = "loading"): SearchResponse {
+  return {
+    sessionId: 0,
+    query: item.query,
+    resultsByStore: emptyStoreMap(stores),
+    storeStatuses: emptyStatusMap(stores, status),
+    storeSearchUrls: {}
+  };
+}
+
+function cardPrice(candidate: ProductCandidate) {
+  return candidate.currentPrice > 0 ? candidate.currentPrice : Number.POSITIVE_INFINITY;
+}
+
+function cardDiscount(candidate: ProductCandidate) {
+  if (!candidate.originalPrice || candidate.originalPrice <= candidate.currentPrice) return 0;
+  return candidate.originalPrice - candidate.currentPrice;
+}
+
+function sortStoreCandidates(candidates: ProductCandidate[], sortMode: CardSortMode) {
+  if (sortMode === "recommended") return candidates;
+  return [...candidates].sort((left, right) => {
+    if (sortMode === "price_asc") {
+      return cardPrice(left) - cardPrice(right) || right.matchScore - left.matchScore;
+    }
+    if (sortMode === "price_desc") {
+      return cardPrice(right) - cardPrice(left) || right.matchScore - left.matchScore;
+    }
+    if (sortMode === "discount_desc") {
+      return cardDiscount(right) - cardDiscount(left) || right.matchScore - left.matchScore;
+    }
+    return left.title.localeCompare(right.title, undefined, { sensitivity: "base" }) || right.matchScore - left.matchScore;
+  });
+}
 
 export default function SearchPage() {
   const queryClient = useQueryClient();
-  const [query, setQuery] = useState("กันแดดบิโอเร 50g");
+  const [searchItems, setSearchItems] = useState<SearchItem[]>([{ id: newItemId(), query: "กันแดดบิโอเร 50g" }]);
+  const [searchedItems, setSearchedItems] = useState<SearchItem[]>([]);
+  const [activeItemId, setActiveItemId] = useState<"all" | string>("all");
   const [searchStores, setSearchStores] = useState<StoreSlug[]>(allStoreSlugs);
   const [displayStores, setDisplayStores] = useState<StoreSlug[]>(allStoreSlugs);
   const [topK, setTopK] = useState(3);
-  const [result, setResult] = useState<SearchResponse | null>(null);
+  const [cardSortMode, setCardSortMode] = useState<CardSortMode>("recommended");
+  const [resultsByItem, setResultsByItem] = useState<Record<string, SearchResponse>>({});
   const [selectedCandidate, setSelectedCandidate] = useState<ProductCandidate | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
   const { viewMode, setViewMode, showToast } = useUiStore();
 
+  const addSearchItem = () => {
+    setSearchItems((items) => [...items, { id: newItemId(), query: "" }]);
+  };
+
+  const updateSearchItem = (id: string, query: string) => {
+    setSearchItems((items) => items.map((item) => (item.id === id ? { ...item, query } : item)));
+  };
+
+  const removeSearchItem = (id: string) => {
+    setSearchItems((items) => (items.length === 1 ? items : items.filter((item) => item.id !== id)));
+  };
+
   const searchMutation = useMutation({
     mutationFn: async () => {
+      const items = searchItems.map((item) => ({ ...item, query: item.query.trim() })).filter((item) => item.query);
+      if (items.length === 0) {
+        showToast("Choose at least one item to search", "error");
+        return {};
+      }
+      if (searchStores.length === 0) {
+        showToast("Choose at least one website to search", "error");
+        return {};
+      }
+
       searchAbortRef.current?.abort();
       const controller = new AbortController();
       searchAbortRef.current = controller;
-      setResult({
-        sessionId: 0,
-        query,
-        resultsByStore: Object.fromEntries(searchStores.map((slug) => [slug, []])) as unknown as SearchResponse["resultsByStore"],
-        storeStatuses: Object.fromEntries(searchStores.map((slug) => [slug, { status: "loading", message: "Loading" }])) as unknown as SearchResponse["storeStatuses"],
-        storeSearchUrls: {}
-      });
+      setSearchedItems(items);
+      setActiveItemId("all");
+      setResultsByItem(Object.fromEntries(items.map((item) => [item.id, itemResponse(item, searchStores)])));
 
-      return await searchProductsStream(
-        { query, stores: searchStores, topK },
+      return await searchProductsMultiStream(
+        { items: items.map((item) => ({ itemId: item.id, query: item.query })), stores: searchStores, topK },
         (event) => {
-          if (event.type === "start") {
-            setResult({
-              sessionId: event.sessionId,
-              query: event.query,
-              resultsByStore: event.resultsByStore,
-              storeStatuses: event.storeStatuses,
-              storeSearchUrls: event.storeSearchUrls
+          if (event.type === "multi_start") {
+            setResultsByItem((current) => {
+              const next = { ...current };
+              for (const item of event.items) {
+                next[item.itemId] = {
+                  sessionId: item.sessionId,
+                  query: decodeURIComponent(item.query),
+                  resultsByStore: item.resultsByStore,
+                  storeStatuses: item.storeStatuses,
+                  storeSearchUrls: item.storeSearchUrls
+                };
+              }
+              return next;
             });
             return;
           }
-          if (event.type === "store_result") {
-            setResult((current) => {
-              if (!current) return current;
+          if (event.type === "multi_store_result") {
+            setResultsByItem((current) => {
+              const fallback = items.find((item) => item.id === event.itemId) ?? { id: event.itemId, query: "" };
+              const currentResponse = current[event.itemId] ?? itemResponse(fallback, searchStores);
               return {
                 ...current,
-                resultsByStore: {
-                  ...current.resultsByStore,
-                  [event.storeSlug]: event.results
-                },
-                storeStatuses: {
-                  ...current.storeStatuses,
-                  [event.storeSlug]: event.status
+                [event.itemId]: {
+                  ...currentResponse,
+                  resultsByStore: {
+                    ...currentResponse.resultsByStore,
+                    [event.storeSlug]: event.results
+                  },
+                  storeStatuses: {
+                    ...currentResponse.storeStatuses,
+                    [event.storeSlug]: event.status
+                  }
                 }
               };
             });
             return;
           }
-          setResult(event.response);
+          if (event.type === "multi_item_done") {
+            setResultsByItem((current) => ({ ...current, [event.itemId]: event.response }));
+            return;
+          }
+          setResultsByItem(event.responses);
         },
         controller.signal
       );
     },
-    onSuccess: setResult,
+    onSuccess: (responses) => {
+      if (Object.keys(responses).length > 0) setResultsByItem(responses);
+    },
     onError: (error) => {
       if (error instanceof DOMException && error.name === "AbortError") return;
       showToast("ค้นหาไม่สำเร็จ กรุณาตรวจสอบว่า backend เปิดอยู่", "error");
@@ -100,11 +199,59 @@ export default function SearchPage() {
     }
   });
 
+  const visibleItemIds = useMemo(() => {
+    if (activeItemId === "all") return searchedItems.map((item) => item.id);
+    return [activeItemId];
+  }, [activeItemId, searchedItems]);
+
+  const result = useMemo<SearchResponse | null>(() => {
+    const responses = visibleItemIds.map((id) => resultsByItem[id]).filter(Boolean);
+    if (responses.length === 0) return null;
+    if (responses.length === 1) return responses[0];
+
+    const resultsByStore = emptyStoreMap(allStoreSlugs);
+    const storeStatuses = emptyStatusMap(allStoreSlugs, "not_searched");
+    for (const slug of allStoreSlugs) {
+      const statuses = responses.map((response) => response.storeStatuses[slug]).filter(Boolean);
+      resultsByStore[slug] = responses.flatMap((response) => response.resultsByStore[slug] ?? []);
+      if (statuses.some((status) => status.status === "loading")) storeStatuses[slug] = { status: "loading" };
+      else if (resultsByStore[slug].length > 0 || statuses.some((status) => status.status === "success")) storeStatuses[slug] = { status: "success" };
+      else if (statuses.length > 0 && statuses.every((status) => status.status === "no_products_found")) {
+        storeStatuses[slug] = statuses[0];
+      } else {
+        storeStatuses[slug] = statuses.find((status) => status.status !== "success") ?? { status: "not_searched", message: "Not searched" };
+      }
+    }
+
+    return {
+      sessionId: 0,
+      query: "All searched items",
+      resultsByStore,
+      storeStatuses,
+      storeSearchUrls: {}
+    };
+  }, [activeItemId, resultsByItem, visibleItemIds]);
+
   const allCandidates = useMemo(() => {
     if (!result) return [];
     const visibleStores = new Set(displayStores);
     return Object.values(result.resultsByStore).flat().filter((candidate) => visibleStores.has(candidate.storeSlug));
   }, [displayStores, result]);
+
+  const sortedResultsByStore = useMemo(() => {
+    if (!result) return emptyStoreMap(allStoreSlugs);
+    return Object.fromEntries(
+      allStoreSlugs.map((slug) => [slug, sortStoreCandidates(result.resultsByStore[slug] ?? [], cardSortMode)])
+    ) as unknown as Record<StoreSlug, ProductCandidate[]>;
+  }, [cardSortMode, result]);
+
+  const activeShopeeQuery = useMemo(() => {
+    const selectedItem = searchedItems.find((item) => item.id === activeItemId);
+    if (selectedItem) return selectedItem.query;
+    if (searchedItems.length === 1) return searchedItems[0].query;
+    return "";
+  }, [activeItemId, searchedItems]);
+
   const storeGridStyle = { "--store-columns": Math.max(displayStores.length, 1) } as CSSProperties;
   const storeLabel = (slug: StoreSlug) => slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : slug === "bigc" ? "Big C" : slug === "tops" ? "Tops" : "Konvy";
   const storeEmptyMessage = (slug: StoreSlug) => {
@@ -131,22 +278,53 @@ export default function SearchPage() {
         </div>
       </header>
 
-      <SearchBar
-        query={query}
-        onQueryChange={setQuery}
-        topK={topK}
-        onTopKChange={setTopK}
-        onSubmit={() => {
-          if (searchStores.length === 0) {
-            showToast("Choose at least one website to search", "error");
-            return;
-          }
-          searchMutation.mutate();
-        }}
-        onClearCache={() => clearCacheMutation.mutate()}
-        loading={searchMutation.isPending}
-        clearingCache={clearCacheMutation.isPending}
-      />
+      <div className="multi-search-panel">
+        <div className="multi-search-header">
+          <div className="field top-k-field">
+            <label>จำนวนที่แสดง</label>
+            <select value={topK} onChange={(event) => setTopK(Number(event.target.value))}>
+              {[1, 2, 3, 5, 8, 10].map((value) => (
+                <option key={value} value={value}>{value}</option>
+              ))}
+            </select>
+          </div>
+          <button className="secondary-button" type="button" onClick={addSearchItem}>
+            <Plus size={18} />
+            Add item
+          </button>
+          <button className="primary-button" type="button" onClick={() => searchMutation.mutate()} disabled={searchMutation.isPending}>
+            <Search size={18} />
+            {searchMutation.isPending ? "กำลังค้นหา" : "ค้นหา"}
+          </button>
+          <button className="secondary-button" type="button" onClick={() => clearCacheMutation.mutate()} disabled={clearCacheMutation.isPending} title="Clear search cache">
+            <RotateCcw size={18} />
+            {clearCacheMutation.isPending ? "Clearing" : "Clear cache"}
+          </button>
+        </div>
+        <div className="multi-search-list">
+          {searchItems.map((item, index) => (
+            <div className="multi-search-row" key={item.id}>
+              <span>{index + 1}</span>
+              <input
+                value={item.query}
+                onChange={(event) => updateSearchItem(item.id, event.target.value)}
+                onKeyDown={(event) => event.key === "Enter" && searchMutation.mutate()}
+                placeholder="พิมพ์ชื่อสินค้า เช่น กันแดดบิโอเร 50g"
+              />
+              <button
+                className="mini-icon-button"
+                type="button"
+                onClick={() => removeSearchItem(item.id)}
+                disabled={searchItems.length === 1}
+                title="Remove item"
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+        </div>
+      </div>
+
       <div className="filter-stack">
         <StoreFilter
           selected={searchStores}
@@ -162,9 +340,36 @@ export default function SearchPage() {
         />
       </div>
 
+      {searchedItems.length > 0 && (
+        <div className="item-filter-row">
+          <button className={activeItemId === "all" ? "active" : ""} onClick={() => setActiveItemId("all")}>
+            All items
+          </button>
+          {searchedItems.map((item) => (
+            <button key={item.id} className={activeItemId === item.id ? "active" : ""} onClick={() => setActiveItemId(item.id)}>
+              {item.query}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="section-title">
         <h3>ผลลัพธ์ที่ใกล้เคียงที่สุด</h3>
-        <span>{allCandidates.length} รายการ</span>
+        <div className="section-title-actions">
+          <span>{allCandidates.length} รายการ</span>
+          {viewMode === "card" && result && (
+            <label className="card-sort-control">
+              Sort cards
+              <select value={cardSortMode} onChange={(event) => setCardSortMode(event.target.value as CardSortMode)}>
+                <option value="recommended">Recommended</option>
+                <option value="price_asc">Price: low to high</option>
+                <option value="price_desc">Price: high to low</option>
+                <option value="discount_desc">Biggest discount</option>
+                <option value="name_asc">Name: A-Z</option>
+              </select>
+            </label>
+          )}
+        </div>
       </div>
 
       {result && (
@@ -190,22 +395,35 @@ export default function SearchPage() {
             <div key={slug} className="store-column">
               <div className="store-column-header">
                 <h4>{storeLabel(slug)}</h4>
-                {result.storeSearchUrls[slug] && (
-                  <button
-                    className="store-query-button"
-                    type="button"
-                    title={result.storeSearchUrls[slug]}
-                    onClick={() => openExternal(result.storeSearchUrls[slug] ?? "")}
-                  >
-                    <ExternalLink size={15} />
-                    Query
-                  </button>
-                )}
+                <div className="store-column-actions">
+                  {result.storeSearchUrls[slug] && (
+                    <button
+                      className="store-query-button"
+                      type="button"
+                      title={result.storeSearchUrls[slug]}
+                      onClick={() => openExternal(result.storeSearchUrls[slug] ?? "")}
+                    >
+                      <ExternalLink size={15} />
+                      Query
+                    </button>
+                  )}
+                  {activeShopeeQuery && shopeeShopIds[slug] && (
+                    <button
+                      className="store-query-button shopee-query-button"
+                      type="button"
+                      title={`Search ${storeLabel(slug)} on Shopee for ${activeShopeeQuery}`}
+                      onClick={() => openExternal(shopeeShopSearchUrl(slug, activeShopeeQuery))}
+                    >
+                      <ShoppingBag size={15} />
+                      Shopee
+                    </button>
+                  )}
+                </div>
               </div>
-              {(result.resultsByStore[slug] ?? []).map((candidate) => (
-                <ProductCard key={candidate.id} candidate={candidate} onWatch={setSelectedCandidate} />
+              {(sortedResultsByStore[slug] ?? []).map((candidate) => (
+                <ProductCard key={`${candidate.storeSlug}-${candidate.id}-${candidate.productUrl}`} candidate={candidate} onWatch={setSelectedCandidate} />
               ))}
-              {(result.resultsByStore[slug] ?? []).length === 0 && (
+              {(sortedResultsByStore[slug] ?? []).length === 0 && (
                 <div className="store-column-message">
                   {result.storeStatuses[slug]?.status === "loading" && <span className="loading-spinner" aria-hidden="true" />}
                   <span>{storeEmptyMessage(slug)}</span>

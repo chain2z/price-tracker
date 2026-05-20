@@ -23,6 +23,23 @@ class CacheEntry:
     response: SearchResponse
 
 
+@dataclass
+class MultiSearchContext:
+    item_id: str
+    query: str
+    safe_query: str
+    cache_key: str
+    search_session: SearchSession
+    db_stores: dict[str, Store]
+    location: object
+    selected_adapters: list
+    store_list: list[str]
+    search_urls: dict[str, str]
+    results_by_store: dict[str, list[ProductCandidateOut]]
+    statuses: dict[str, StoreStatus]
+    remaining: int
+
+
 _SEARCH_CACHE: dict[str, CacheEntry] = {}
 
 
@@ -347,3 +364,169 @@ async def stream_search_products(
     )
     _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
     yield {"type": "done", "response": response.model_dump(mode="json")}
+
+
+def _response_for_context(context: MultiSearchContext) -> SearchResponse:
+    for slug in context.store_list:
+        context.results_by_store.setdefault(slug, [])
+        context.statuses.setdefault(slug, StoreStatus(status="adapter_not_found", message="ไม่พบตัวเชื่อมต่อร้านค้า"))
+    return SearchResponse(
+        sessionId=context.search_session.id or 0,
+        query=context.safe_query,
+        resultsByStore=context.results_by_store,
+        storeStatuses=context.statuses,
+        storeSearchUrls=context.search_urls,
+    )
+
+
+async def stream_multi_search_products(
+    session: Session,
+    items: list[tuple[str, str, str]],
+    category: str | None,
+    stores: list[str],
+    top_k: int | None = None,
+) -> AsyncIterator[dict]:
+    settings = get_settings()
+    result_limit = _clamp_top_k(top_k)
+    store_list = [slug for slug in stores if slug]
+    now = datetime.now(timezone.utc)
+    contexts: dict[str, MultiSearchContext] = {}
+    cached_responses: dict[str, SearchResponse] = {}
+
+    for item_id, query, storage_query in items:
+        cache_key = _search_cache_key(query, category, store_list, result_limit)
+        cached = _SEARCH_CACHE.get(cache_key)
+        if cached and cached.expires_at > now:
+            cached_responses[item_id] = cached.response
+            continue
+
+        (
+            _result_limit,
+            _store_list,
+            safe_query,
+            search_session,
+            db_stores,
+            location,
+            selected_adapters,
+        ) = _search_context(session, query, category, stores, top_k, storage_query)
+        statuses: dict[str, StoreStatus] = {slug: StoreStatus(status="loading") for slug in _store_list}
+        selected_slugs = {adapter.slug for adapter in selected_adapters}
+        for slug in _store_list:
+            if slug not in selected_slugs:
+                statuses[slug] = StoreStatus(status="adapter_not_found", message="ไม่พบตัวเชื่อมต่อร้านค้า")
+
+        contexts[item_id] = MultiSearchContext(
+            item_id=item_id,
+            query=query,
+            safe_query=safe_query,
+            cache_key=cache_key,
+            search_session=search_session,
+            db_stores=db_stores,
+            location=location,
+            selected_adapters=selected_adapters,
+            store_list=_store_list,
+            search_urls=_store_search_urls(query, _store_list),
+            results_by_store={slug: [] for slug in _store_list},
+            statuses=statuses,
+            remaining=len(selected_adapters),
+        )
+
+    start_items = []
+    for item_id, query, _storage_query in items:
+        cached = cached_responses.get(item_id)
+        context = contexts.get(item_id)
+        if cached:
+            start_items.append(
+                {
+                    "itemId": item_id,
+                    "query": cached.query,
+                    "sessionId": cached.sessionId,
+                    "resultsByStore": {slug: [] for slug in store_list},
+                    "storeStatuses": {slug: StoreStatus(status="loading").model_dump(mode="json") for slug in store_list},
+                    "storeSearchUrls": cached.storeSearchUrls,
+                }
+            )
+        elif context:
+            start_items.append(
+                {
+                    "itemId": item_id,
+                    "query": context.safe_query,
+                    "sessionId": context.search_session.id or 0,
+                    "resultsByStore": context.results_by_store,
+                    "storeStatuses": {slug: status.model_dump(mode="json") for slug, status in context.statuses.items()},
+                    "storeSearchUrls": context.search_urls,
+                }
+            )
+
+    yield {"type": "multi_start", "items": start_items}
+
+    final_responses: dict[str, SearchResponse] = {}
+    for item_id, response in cached_responses.items():
+        for slug in store_list:
+            yield {
+                "type": "multi_store_result",
+                "itemId": item_id,
+                "storeSlug": slug,
+                "results": [item.model_dump(mode="json") for item in response.resultsByStore.get(slug, [])],
+                "status": response.storeStatuses.get(slug, StoreStatus(status="adapter_not_found")).model_dump(mode="json"),
+            }
+        final_responses[item_id] = response
+        yield {"type": "multi_item_done", "itemId": item_id, "response": response.model_dump(mode="json")}
+
+    semaphore = asyncio.Semaphore(settings.max_concurrent_store_searches)
+
+    async def guarded(context: MultiSearchContext, adapter):
+        async with semaphore:
+            store_slug, rows, status = await _search_one_store(adapter, context.query, category, context.location, result_limit)
+            return context.item_id, store_slug, rows, status
+
+    tasks = [
+        asyncio.create_task(guarded(context, adapter))
+        for context in contexts.values()
+        for adapter in context.selected_adapters
+    ]
+
+    try:
+        for context in contexts.values():
+            if context.remaining == 0:
+                response = _response_for_context(context)
+                _SEARCH_CACHE[context.cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+                final_responses[context.item_id] = response
+                yield {"type": "multi_item_done", "itemId": context.item_id, "response": response.model_dump(mode="json")}
+
+        for task in asyncio.as_completed(tasks):
+            item_id, store_slug, rows, status = await task
+            context = contexts[item_id]
+            context.statuses[store_slug] = status
+            context.results_by_store[store_slug] = _persist_store_results(
+                session,
+                context.search_session,
+                context.db_stores,
+                context.query,
+                category,
+                store_slug,
+                rows,
+                result_limit,
+            )
+            context.remaining -= 1
+            yield {
+                "type": "multi_store_result",
+                "itemId": item_id,
+                "storeSlug": store_slug,
+                "results": [item.model_dump(mode="json") for item in context.results_by_store[store_slug]],
+                "status": status.model_dump(mode="json"),
+            }
+            if context.remaining == 0:
+                response = _response_for_context(context)
+                _SEARCH_CACHE[context.cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+                final_responses[item_id] = response
+                yield {"type": "multi_item_done", "itemId": item_id, "response": response.model_dump(mode="json")}
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+
+    yield {
+        "type": "multi_done",
+        "responses": {item_id: response.model_dump(mode="json") for item_id, response in final_responses.items()},
+    }

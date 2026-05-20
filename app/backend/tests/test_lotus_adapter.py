@@ -1,5 +1,6 @@
 import pytest
 
+from app.adapters.base import ProductCandidateRaw
 from app.adapters.lotus import LotusAdapter, _lotus_api_candidate, title_from_product_url
 
 
@@ -102,3 +103,40 @@ async def test_lotus_sitemap_search_uses_cached_real_catalog(monkeypatch):
     assert rows[0].product_url.startswith("https://www.lotuss.com/th/product/")
     assert rows[0].current_price == 0
     assert rows[0].raw_payload["source"] == "lotus_product_sitemap"
+
+
+@pytest.mark.asyncio
+async def test_lotus_search_retries_normalized_api_query_before_live_scrape(monkeypatch):
+    adapter = LotusAdapter()
+    api_queries: list[str] = []
+
+    async def fake_api_search(query: str, limit: int):
+        api_queries.append(query)
+        if query == "biore sunscreen 50g":
+            return [
+                ProductCandidateRaw(
+                    store_slug="lotus",
+                    store_name="Lotus's",
+                    title="Biore UV Aqua Rich Sunscreen 50g",
+                    product_url="https://www.lotuss.com/th/product/biore-uv-aqua-rich-sunscreen-50g",
+                    current_price=299,
+                    raw_payload={"source": "lotus_mobile_bff_search"},
+                )
+            ]
+        return []
+
+    async def fail_live_search(*args, **kwargs):
+        raise AssertionError("Lotus live scraping should not run after normalized API results")
+
+    monkeypatch.setattr(adapter, "_search_api_products", fake_api_search)
+    monkeypatch.setattr("app.adapters.lotus.scrape_search_page", fail_live_search)
+
+    rows = await adapter.search_products("\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g")
+
+    assert api_queries == [
+        "\u0e01\u0e31\u0e19\u0e41\u0e14\u0e14\u0e1a\u0e34\u0e42\u0e2d\u0e40\u0e23 50g",
+        "sunscreen biore 50g",
+        "biore sunscreen 50g",
+    ]
+    assert rows[0].title == "Biore UV Aqua Rich Sunscreen 50g"
+    assert rows[0].raw_payload["source"] == "lotus_mobile_bff_search"

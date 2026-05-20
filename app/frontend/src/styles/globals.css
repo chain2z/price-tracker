@@ -122,6 +122,70 @@ button, input, select, textarea {
   margin-bottom: 14px;
 }
 
+.multi-search-panel {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.multi-search-header {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.multi-search-list {
+  display: grid;
+  gap: 8px;
+}
+
+.multi-search-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 8px;
+}
+
+.multi-search-row > span {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: #0f766e;
+  background: #e8f5f2;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.item-filter-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 14px 0 6px;
+}
+
+.item-filter-row button {
+  min-height: 34px;
+  max-width: 260px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item-filter-row button.active {
+  color: #ffffff;
+  background: #0f766e;
+  border-color: #0f766e;
+}
+
 .field {
   display: grid;
   gap: 6px;
@@ -254,6 +318,29 @@ button:disabled {
   font-size: 20px;
 }
 
+.section-title-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.card-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.card-sort-control select {
+  width: 174px;
+  min-height: 34px;
+  padding: 6px 10px;
+}
+
 .check-pill, .check-row {
   display: inline-flex;
   align-items: center;
@@ -285,6 +372,7 @@ button:disabled {
 
 .store-column h4 {
   margin: 0;
+  min-width: 0;
 }
 
 .store-column-header {
@@ -293,6 +381,14 @@ button:disabled {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
+}
+
+.store-column-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .store-query-button {
@@ -312,6 +408,16 @@ button:disabled {
 
 .store-query-button:hover {
   background: #e8f5f2;
+}
+
+.shopee-query-button {
+  color: #c2410c;
+  border-color: #fed7aa;
+  background: #fff7ed;
+}
+
+.shopee-query-button:hover {
+  background: #ffedd5;
 }
 
 .store-column-message {

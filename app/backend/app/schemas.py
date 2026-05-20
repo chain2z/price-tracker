@@ -41,6 +41,18 @@ class SearchRequest(BaseModel):
     topK: int = Field(default=3, ge=1, le=10)
 
 
+class MultiSearchItem(BaseModel):
+    itemId: str = Field(min_length=1, max_length=64)
+    query: str = Field(min_length=1)
+
+
+class MultiSearchRequest(BaseModel):
+    items: list[MultiSearchItem] = Field(min_length=1, max_length=25)
+    category: Optional[Literal["skincare", "groceries"]] = None
+    stores: list[str] = ["lotus", "watsons", "bigc", "tops", "konvy"]
+    topK: int = Field(default=3, ge=1, le=10)
+
+
 class SearchResponse(BaseModel):
     sessionId: int
     query: str
