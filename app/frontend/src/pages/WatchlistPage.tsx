@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BellOff, Pencil, Plus, RefreshCw, Tag, Tags, Trash2 } from "lucide-react";
+import { Bell, BellOff, Link2, Pencil, Plus, RefreshCw, Tag, Tags, Trash2 } from "lucide-react";
 import { type CSSProperties, useMemo, useState } from "react";
 import {
   createWatchlistCollection,
@@ -13,6 +13,7 @@ import {
 } from "../lib/api";
 import { availabilityLabel, formatBaht, formatDateTime } from "../lib/format";
 import { openExternal } from "../lib/openExternal";
+import AddByUrlDialog from "../components/AddByUrlDialog";
 import OpenPagesButton from "../components/OpenPagesButton";
 import { useUiStore } from "../stores/uiStore";
 import type { WatchlistCollection } from "../lib/types";
@@ -30,6 +31,7 @@ export default function WatchlistPage() {
   const [newCollectionColor, setNewCollectionColor] = useState(collectionColors[0]);
   const [openTagMenuFor, setOpenTagMenuFor] = useState<number | null>(null);
   const [editingCollection, setEditingCollection] = useState<{ id: number; name: string; color: string } | null>(null);
+  const [addByUrlOpen, setAddByUrlOpen] = useState(false);
   const watchlist = useQuery({ queryKey: ["watchlist"], queryFn: getWatchlist });
   const collectionsQuery = useQuery({ queryKey: ["watchlist-collections"], queryFn: getWatchlistCollections });
 
@@ -142,12 +144,27 @@ export default function WatchlistPage() {
         </div>
         <div className="header-actions">
           <OpenPagesButton urls={filteredItems.map((item) => item.productUrl)} />
+          <button className="secondary-button" type="button" onClick={() => setAddByUrlOpen(true)}>
+            <Link2 size={16} />
+            เพิ่มจาก URL
+          </button>
           <button className="primary-button" onClick={() => refreshMutation.mutate()} disabled={refreshMutation.isPending}>
             <RefreshCw size={16} />
             รีเฟรชราคา
           </button>
         </div>
       </header>
+
+      {addByUrlOpen && (
+        <AddByUrlDialog
+          onCancel={() => setAddByUrlOpen(false)}
+          onSaved={() => {
+            setAddByUrlOpen(false);
+            invalidateWatchlist();
+            showToast("เพิ่มสินค้าจาก URL แล้ว", "success");
+          }}
+        />
+      )}
 
       {items.length === 0 && <div className="empty-state">ยังไม่มีรายการติดตามราคา</div>}
 

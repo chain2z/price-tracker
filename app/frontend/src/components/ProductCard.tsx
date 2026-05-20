@@ -8,7 +8,7 @@ import WatchlistButton from "./WatchlistButton";
 export default function ProductCard({ candidate, onWatch }: { candidate: ProductCandidate; onWatch: (candidate: ProductCandidate) => void }) {
   return (
     <article className="product-card">
-      {candidate.imageUrl && <img src={candidate.imageUrl} alt="" className="product-image" />}
+      {candidate.imageUrl && <img src={candidate.imageUrl} alt="" className="product-image" referrerPolicy="no-referrer" />}
       <div className="product-body">
         <div className="product-meta">
           <span className={`store-dot ${candidate.storeSlug}`}>{candidate.storeName}</span>

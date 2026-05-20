@@ -20,8 +20,10 @@ KONVY_LOTUS_SEARCH_CONFIG = SearchPageConfig(
     source_label="konvy_playwright_search",
     product_link_selectors=('a[href*=".html"]',),
     product_url_pattern=KONVY_PRODUCT_URL_PATTERN,
-    scrolls=3,
-    wait_ms=5_000,
+    # wait_ms / scrolls trimmed: wait_for_selector already enforces readiness
+    # and topK<=10 always fits the first viewport. Saves ~7s per search.
+    scrolls=0,
+    wait_ms=500,
     max_raw_candidates=36,
 )
 

@@ -1,12 +1,44 @@
+import asyncio
+import json
+from urllib.parse import urlparse
+
 from sqlalchemy import func
 from sqlmodel import Session, desc, select
 
 from app.adapters import get_adapters
+from app.adapters.base import ProductCandidateRaw
+from app.config import get_settings
 from app.models import PriceSnapshot, ProductCandidate, Store, WatchedProduct, WatchlistCollection, WatchlistItemTag
-from app.schemas import NotificationOut, RefreshResponse, WatchlistCollectionOut, WatchlistItemOut, WatchlistTagOut
+from app.schemas import (
+    NotificationOut,
+    ProductCandidateOut,
+    RefreshResponse,
+    WatchlistCollectionOut,
+    WatchlistItemOut,
+    WatchlistTagOut,
+)
 from app.services.location_service import get_location_context
 from app.services.notification_service import check_price_below_target
 from app.utils.time import utc_now
+
+
+STORE_HOST_HINTS: dict[str, tuple[str, ...]] = {
+    "lotus": ("lotuss.com",),
+    "watsons": ("watsons.co.th",),
+    "bigc": ("bigc.co.th",),
+    "tops": ("tops.co.th",),
+    "konvy": ("konvy.com",),
+}
+
+
+def detect_store_slug(product_url: str) -> str | None:
+    host = (urlparse(product_url).hostname or "").lower()
+    if not host:
+        return None
+    for slug, hints in STORE_HOST_HINTS.items():
+        if any(hint in host for hint in hints):
+            return slug
+    return None
 
 
 def _store_names(session: Session) -> dict[str, str]:
@@ -318,18 +350,41 @@ def delete_watchlist_item(session: Session, watched_id: int) -> None:
     session.commit()
 
 
+async def _fetch_one_for_refresh(adapter, product_url: str, location, timeout_seconds: float) -> ProductCandidateRaw | None:
+    """Fetch a single item's live price with a per-item timeout. Returns None on failure."""
+    try:
+        return await asyncio.wait_for(
+            adapter.fetch_price(product_url, location),
+            timeout=timeout_seconds,
+        )
+    except Exception:
+        return None
+
+
 async def refresh_watchlist(session: Session) -> RefreshResponse:
     adapters = get_adapters()
     location = get_location_context(session)
+    timeout_seconds = get_settings().per_store_timeout_seconds
     notifications: list[NotificationOut] = []
     rows = session.exec(select(WatchedProduct).where(WatchedProduct.is_active == True)).all()  # noqa: E712
-    for item in rows:
-        adapter = adapters.get(item.store_slug)
-        if not adapter:
-            continue
-        raw = await adapter.fetch_price(item.product_url, location)
+
+    # Only schedule items that have a working adapter.
+    schedulable = [(item, adapter) for item in rows if (adapter := adapters.get(item.store_slug))]
+    if not schedulable:
+        return RefreshResponse(refreshedCount=0, notifications=notifications)
+
+    # Fetch every store in parallel, mirroring how /api/search/multi runs adapters.
+    raw_results = await asyncio.gather(
+        *(_fetch_one_for_refresh(adapter, item.product_url, location, timeout_seconds) for item, adapter in schedulable),
+        return_exceptions=False,
+    )
+
+    # DB writes stay sequential — sqlmodel sessions are not safe to share concurrently.
+    refreshed_count = 0
+    for (item, _adapter), raw in zip(schedulable, raw_results):
         if not raw or raw.current_price <= 0:
             continue
+        refreshed_count += 1
         snapshot = PriceSnapshot(
             watched_product_id=item.id or 0,
             store_slug=item.store_slug,
@@ -348,4 +403,90 @@ async def refresh_watchlist(session: Session) -> RefreshResponse:
         note = check_price_below_target(item, snapshot)
         if note:
             notifications.append(note)
-    return RefreshResponse(refreshedCount=len(rows), notifications=notifications)
+    return RefreshResponse(refreshedCount=refreshed_count, notifications=notifications)
+
+
+def _candidate_preview_out(raw: ProductCandidateRaw, store_name: str) -> ProductCandidateOut:
+    return ProductCandidateOut(
+        id=0,
+        storeSlug=raw.store_slug,
+        storeName=store_name,
+        title=raw.title,
+        brand=raw.brand,
+        sizeText=raw.size_text,
+        productUrl=raw.product_url,
+        imageUrl=raw.image_url,
+        currentPrice=raw.current_price,
+        originalPrice=raw.original_price,
+        promotionPrice=raw.promotion_price,
+        memberPrice=raw.member_price,
+        discountText=raw.discount_text,
+        deliveryFee=raw.delivery_fee,
+        deliveryFeeStatus=raw.delivery_fee_status if raw.delivery_fee_status in ("available", "unknown", "not_supported") else "unknown",
+        availability=raw.availability if raw.availability in ("in_stock", "out_of_stock", "unknown") else "unknown",
+        matchScore=100.0,
+        matchReason="ดึงจาก URL โดยตรง",
+        fetchedAt=raw.fetched_at,
+    )
+
+
+async def preview_product_by_url(session: Session, product_url: str) -> ProductCandidateOut:
+    slug = detect_store_slug(product_url)
+    if not slug:
+        raise ValueError("URL นี้ยังไม่รองรับ — ใช้ Lotus's, Watsons, Big C, Tops หรือ Konvy")
+    adapter = get_adapters().get(slug)
+    if not adapter:
+        raise ValueError("Adapter ไม่พร้อมใช้งานสำหรับร้านนี้")
+    location = get_location_context(session)
+    try:
+        raw = await adapter.fetch_product_detail(product_url, location)
+    except Exception as exc:
+        raise ValueError(f"ไม่สามารถดึงข้อมูลสินค้าจาก URL นี้ได้: {exc}") from exc
+    if not raw or raw.current_price <= 0:
+        raise ValueError("ดึงข้อมูลได้ แต่ไม่พบราคาที่ใช้ได้จากหน้านี้")
+    store_name = _store_names(session).get(slug, slug)
+    return _candidate_preview_out(raw, store_name)
+
+
+async def add_watched_product_by_url(
+    session: Session,
+    product_url: str,
+    target_price: float | None,
+    notify_when_below_target: bool,
+    collection_id: int | None = None,
+    tag_ids: list[int] | None = None,
+) -> WatchedProduct:
+    preview = await preview_product_by_url(session, product_url)
+    candidate = ProductCandidate(
+        search_session_id=0,
+        store_slug=preview.storeSlug,
+        title=preview.title,
+        normalized_title=preview.title.lower(),
+        brand=preview.brand,
+        size_text=preview.sizeText,
+        product_url=preview.productUrl,
+        image_url=preview.imageUrl,
+        current_price=preview.currentPrice,
+        original_price=preview.originalPrice,
+        promotion_price=preview.promotionPrice,
+        member_price=preview.memberPrice,
+        discount_text=preview.discountText,
+        delivery_fee=preview.deliveryFee,
+        delivery_fee_status=preview.deliveryFeeStatus,
+        availability=preview.availability,
+        match_score=preview.matchScore,
+        match_reason=preview.matchReason,
+        raw_payload_json=json.dumps({"source": "add_by_url"}),
+        fetched_at=preview.fetchedAt,
+    )
+    session.add(candidate)
+    session.commit()
+    session.refresh(candidate)
+    return add_to_watchlist(
+        session,
+        candidate.id or 0,
+        target_price,
+        notify_when_below_target,
+        collection_id,
+        tag_ids,
+    )

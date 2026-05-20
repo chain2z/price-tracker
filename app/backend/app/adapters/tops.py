@@ -369,7 +369,67 @@ class TopsAdapter(StoreAdapter):
         return []
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
-        raise AdapterNotImplementedError("Tops product detail parsing is not implemented yet.")
+        if not re.match(TOPS_PRODUCT_URL_PATTERN, product_url, flags=re.IGNORECASE):
+            return None
+        return await fetch_tops_product_detail(product_url)
 
     async def fetch_price(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
-        raise AdapterNotImplementedError("Tops price parsing is not implemented yet.")
+        return await self.fetch_product_detail(product_url, location)
+
+
+import json as _json
+
+
+def _extract_next_data(html: str) -> dict[str, Any] | None:
+    match = re.search(
+        r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>',
+        html,
+        flags=re.DOTALL,
+    )
+    if not match:
+        return None
+    try:
+        return _json.loads(match.group(1))
+    except _json.JSONDecodeError:
+        return None
+
+
+def _find_tops_product(payload: Any) -> dict[str, Any] | None:
+    if isinstance(payload, dict):
+        if payload.get("sku") or payload.get("prCode"):
+            price = payload.get("price") or payload.get("sellingPrice") or payload.get("finalPrice")
+            if price is not None:
+                return payload
+        for value in payload.values():
+            found = _find_tops_product(value)
+            if found:
+                return found
+    elif isinstance(payload, list):
+        for item in payload:
+            found = _find_tops_product(item)
+            if found:
+                return found
+    return None
+
+
+async def fetch_tops_product_detail(product_url: str) -> ProductCandidateRaw | None:
+    headers = {
+        "User-Agent": SEARCH_USER_AGENT,
+        **TOPS_HTML_HEADERS,
+        "Referer": TOPS_SITE_ORIGIN,
+    }
+    async with httpx.AsyncClient(timeout=15.0, verify=False, follow_redirects=True) as client:
+        response = await client.get(product_url, headers=headers)
+        if response.status_code in {401, 403, 429}:
+            return None
+        response.raise_for_status()
+        payload = _extract_next_data(response.text)
+    if not payload:
+        return None
+    product = _find_tops_product(payload)
+    if not product:
+        return None
+    candidate = _tops_next_candidate(product)
+    if candidate and candidate.product_url != product_url:
+        candidate.product_url = product_url
+    return candidate

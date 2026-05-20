@@ -1,7 +1,7 @@
 import pytest
 
 from app.adapters.base import ProductCandidateRaw
-from app.adapters.lotus import LotusAdapter, _lotus_api_candidate, title_from_product_url
+from app.adapters.lotus import LotusAdapter, _lotus_api_candidate, _lotus_keyword_candidates, title_from_product_url
 
 
 def test_lotus_title_from_product_url_removes_item_code_and_formats_size():
@@ -140,3 +140,34 @@ async def test_lotus_search_retries_normalized_api_query_before_live_scrape(monk
     ]
     assert rows[0].title == "Biore UV Aqua Rich Sunscreen 50g"
     assert rows[0].raw_payload["source"] == "lotus_mobile_bff_search"
+
+
+def test_lotus_keyword_candidates_extracts_sku_and_slug():
+    url = "https://www.lotuss.com/th/product/salz-fresh-japanese-mint-toothpaste-160g-x-2-tubes-4967569"
+    queries = _lotus_keyword_candidates(url)
+    assert queries[0] == "4967569"
+    assert "salz fresh japanese mint toothpaste 160g x 2 tubes 4967569" in queries
+
+
+@pytest.mark.asyncio
+async def test_lotus_fetch_product_detail_returns_live_match(monkeypatch):
+    adapter = LotusAdapter()
+    target_url = "https://www.lotuss.com/th/product/salz-fresh-japanese-mint-toothpaste-160g-x-2-tubes-4967569"
+
+    async def fake_api_search(query: str, limit: int):
+        return [
+            ProductCandidateRaw(
+                store_slug="lotus",
+                store_name="Lotus's",
+                title="Salz Fresh Japanese Mint Toothpaste 160g x 2",
+                product_url=target_url,
+                current_price=89,
+            )
+        ]
+
+    monkeypatch.setattr(adapter, "_search_api_products", fake_api_search)
+
+    candidate = await adapter.fetch_product_detail(target_url)
+    assert candidate is not None
+    assert candidate.current_price == 89
+    assert candidate.product_url == target_url

@@ -1,7 +1,14 @@
 import pytest
 
 from app.adapters.base import ProductCandidateRaw
-from app.adapters.tops import TopsAdapter, _tops_next_candidate, extract_tops_build_id, tops_search_queries
+from app.adapters.tops import (
+    TopsAdapter,
+    _extract_next_data,
+    _find_tops_product,
+    _tops_next_candidate,
+    extract_tops_build_id,
+    tops_search_queries,
+)
 
 
 def test_tops_search_queries_keep_thai_exact_query_then_thai_fallback():
@@ -84,3 +91,28 @@ async def test_tops_uses_thai_fallback_after_exact_query_is_empty(monkeypatch):
 
     assert [query, "\u0e0b\u0e2d\u0e2a\u0e1e\u0e23\u0e34\u0e01"] == calls
     assert len(rows) == 1
+
+
+def test_extract_next_data_parses_json_payload():
+    html = '<html><body><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"data":{"sku":"123"}}}}</script></body></html>'
+    payload = _extract_next_data(html)
+    assert payload is not None
+    assert payload["props"]["pageProps"]["data"]["sku"] == "123"
+
+
+def test_find_tops_product_locates_product_in_nested_payload():
+    payload = {
+        "props": {
+            "pageProps": {
+                "data": {
+                    "sku": "8850000000000",
+                    "name": "Test product",
+                    "price": 42,
+                    "slugName": "test-product-8850000000000",
+                }
+            }
+        }
+    }
+    product = _find_tops_product(payload)
+    assert product is not None
+    assert product["sku"] == "8850000000000"

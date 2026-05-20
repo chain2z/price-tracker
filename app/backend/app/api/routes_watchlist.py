@@ -3,8 +3,11 @@ from sqlmodel import Session
 
 from app.database import get_session
 from app.schemas import (
+    AddByUrlRequest,
     AddWatchlistRequest,
     CreateWatchlistCollectionRequest,
+    PreviewByUrlRequest,
+    ProductCandidateOut,
     RefreshResponse,
     UpdateWatchlistCollectionRequest,
     UpdateWatchlistRequest,
@@ -13,12 +16,14 @@ from app.schemas import (
 )
 from app.services.watchlist_service import (
     add_to_watchlist,
+    add_watched_product_by_url,
     collection_out,
     create_collection,
     delete_collection,
     delete_watchlist_item,
     list_collections,
     list_watchlist,
+    preview_product_by_url,
     refresh_watchlist,
     update_collection,
     update_watchlist_item,
@@ -113,3 +118,27 @@ def delete_item(watched_id: int, session: Session = Depends(get_session)) -> dic
 @router.post("/refresh", response_model=RefreshResponse)
 async def refresh(session: Session = Depends(get_session)) -> RefreshResponse:
     return await refresh_watchlist(session)
+
+
+@router.post("/preview-url", response_model=ProductCandidateOut)
+async def preview_url(request: PreviewByUrlRequest, session: Session = Depends(get_session)) -> ProductCandidateOut:
+    try:
+        return await preview_product_by_url(session, request.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/add-by-url", response_model=WatchlistItemOut)
+async def add_by_url(request: AddByUrlRequest, session: Session = Depends(get_session)) -> WatchlistItemOut:
+    try:
+        item = await add_watched_product_by_url(
+            session,
+            request.url,
+            request.targetPrice,
+            request.notifyWhenBelowTarget,
+            request.collectionId,
+            request.tagIds,
+        )
+        return watchlist_out(session, item)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

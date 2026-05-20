@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.routes_prices import router as prices_router
 from app.api.routes_search import router as search_router
 from app.api.routes_settings import router as settings_router
+from app.api.routes_shell import router as shell_router
 from app.api.routes_stores import router as stores_router
 from app.api.routes_watchlist import router as watchlist_router
 from app.database import init_db
@@ -32,6 +33,7 @@ app.include_router(watchlist_router)
 app.include_router(prices_router)
 app.include_router(settings_router)
 app.include_router(stores_router)
+app.include_router(shell_router)
 
 
 @app.get("/health")

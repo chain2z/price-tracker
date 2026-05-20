@@ -245,6 +245,16 @@ export default function SearchPage() {
     ) as unknown as Record<StoreSlug, ProductCandidate[]>;
   }, [cardSortMode, result]);
 
+  const maxCardRows = useMemo(() => {
+    let max = 0;
+    for (const slug of displayStores) {
+      const length = sortedResultsByStore[slug]?.length ?? 0;
+      if (length > max) max = length;
+    }
+    // At least one row so the empty-state message gets a slot.
+    return Math.max(max, 1);
+  }, [displayStores, sortedResultsByStore]);
+
   const activeShopeeQuery = useMemo(() => {
     const selectedItem = searchedItems.find((item) => item.id === activeItemId);
     if (selectedItem) return selectedItem.query;
@@ -252,7 +262,11 @@ export default function SearchPage() {
     return "";
   }, [activeItemId, searchedItems]);
 
-  const storeGridStyle = { "--store-columns": Math.max(displayStores.length, 1) } as CSSProperties;
+  const storeGridStyle = {
+    "--store-columns": Math.max(displayStores.length, 1),
+    // header row + one row per card slot; subgrid uses these to equalize heights across columns.
+    "--store-rows": maxCardRows + 1
+  } as CSSProperties;
   const storeLabel = (slug: StoreSlug) => slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : slug === "bigc" ? "Big C" : slug === "tops" ? "Tops" : "Konvy";
   const storeEmptyMessage = (slug: StoreSlug) => {
     const status = result?.storeStatuses[slug];

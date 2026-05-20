@@ -69,6 +69,18 @@ class AddWatchlistRequest(BaseModel):
     tagIds: list[int] = Field(default_factory=list)
 
 
+class PreviewByUrlRequest(BaseModel):
+    url: str = Field(min_length=1)
+
+
+class AddByUrlRequest(BaseModel):
+    url: str = Field(min_length=1)
+    targetPrice: Optional[float] = None
+    notifyWhenBelowTarget: bool = True
+    collectionId: Optional[int] = None
+    tagIds: list[int] = Field(default_factory=list)
+
+
 class UpdateWatchlistRequest(BaseModel):
     targetPrice: Optional[float] = None
     notifyWhenBelowTarget: Optional[bool] = None

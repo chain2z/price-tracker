@@ -2,6 +2,7 @@ import type {
   AppSettings,
   MultiSearchStreamEvent,
   PriceSnapshot,
+  ProductCandidate,
   RefreshResponse,
   SearchResponse,
   SearchStreamEvent,
@@ -188,6 +189,20 @@ export function deleteWatchlistItem(id: number) {
 
 export function refreshWatchlist() {
   return request<RefreshResponse>("/api/watchlist/refresh", { method: "POST" });
+}
+
+export function previewWatchlistUrl(url: string) {
+  return request<ProductCandidate>("/api/watchlist/preview-url", {
+    method: "POST",
+    body: jsonBody({ url })
+  });
+}
+
+export function addWatchlistByUrl(input: { url: string; targetPrice: number | null; notifyWhenBelowTarget: boolean }) {
+  return request<WatchlistItem>("/api/watchlist/add-by-url", {
+    method: "POST",
+    body: jsonBody(input)
+  });
 }
 
 export function getPriceHistory(id: number) {

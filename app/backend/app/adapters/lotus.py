@@ -161,6 +161,21 @@ def _lotus_price_range(product: dict[str, Any], key: str) -> float | None:
     return _nested_price(minimum_price.get(key))
 
 
+def _lotus_keyword_candidates(product_url: str) -> list[str]:
+    queries: list[str] = []
+    match = re.search(r"/th/product/([^/?#]+)", product_url)
+    if not match:
+        return queries
+    slug = match.group(1)
+    digit_match = re.search(r"(\d{6,})", slug)
+    if digit_match:
+        queries.append(digit_match.group(1))
+    readable = slug.replace("-", " ").strip()
+    if readable and readable not in queries:
+        queries.append(readable)
+    return queries
+
+
 def _lotus_product_url(product: dict[str, Any]) -> str:
     url_key = product.get("urlKey") or product.get("url_key")
     if isinstance(url_key, str) and url_key.strip():
@@ -376,6 +391,10 @@ class LotusAdapter(StoreAdapter):
         return [self._to_raw_candidate(product) for _, product in matches[:result_limit]]
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
+        live = await self._fetch_live_product(product_url)
+        if live and live.current_price > 0:
+            return live
+
         for product in await self._catalog_products():
             if product.product_url == product_url:
                 return self._to_raw_candidate(product)
@@ -384,4 +403,108 @@ class LotusAdapter(StoreAdapter):
         return None
 
     async def fetch_price(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
-        return await self.fetch_product_detail(product_url, location)
+        live = await self._fetch_live_product(product_url)
+        if live and live.current_price > 0:
+            return live
+        return None
+
+    async def _fetch_live_product(self, product_url: str) -> ProductCandidateRaw | None:
+        for query in _lotus_keyword_candidates(product_url):
+            try:
+                rows = await self._search_api_products(query, limit=10)
+            except Exception:
+                continue
+            for row in rows:
+                if row.product_url == product_url:
+                    return row
+            if rows and len(rows) == 1:
+                return rows[0]
+        try:
+            return await asyncio.to_thread(_scrape_lotus_detail_sync, product_url)
+        except Exception:
+            return None
+
+
+def _scrape_lotus_detail_sync(product_url: str) -> ProductCandidateRaw | None:
+    try:
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise AdapterNotImplementedError("Playwright is not installed for the backend environment.") from exc
+
+    captured_products: list[dict[str, Any]] = []
+
+    def collect_products(payload: Any) -> None:
+        if isinstance(payload, dict):
+            if "priceRange" in payload and ("name" in payload or "sku" in payload or "urlKey" in payload):
+                captured_products.append(payload)
+            for value in payload.values():
+                if isinstance(value, (dict, list)):
+                    collect_products(value)
+        elif isinstance(payload, list):
+            for item in payload:
+                collect_products(item)
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            headless=True,
+            args=["--disable-blink-features=AutomationControlled", "--no-sandbox", "--disable-dev-shm-usage"],
+        )
+        context = browser.new_context(
+            viewport={"width": 1440, "height": 1400},
+            locale="th-TH",
+            user_agent=SEARCH_USER_AGENT,
+            timezone_id="Asia/Bangkok",
+            extra_http_headers={"Accept-Language": "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7"},
+        )
+        page = context.new_page()
+
+        def on_response(response):
+            lower_url = response.url.lower()
+            if "lotuss-mobile-bff" not in lower_url and "api-o2o.lotuss" not in lower_url:
+                return
+            content_type = response.headers.get("content-type", "").lower()
+            if "json" not in content_type:
+                return
+            try:
+                payload = response.json()
+            except Exception:
+                return
+            collect_products(payload)
+
+        page.on("response", on_response)
+
+        try:
+            response = page.goto(product_url, wait_until="domcontentloaded", timeout=70_000)
+            status_code = response.status if response else None
+            if status_code in {401, 403, 429}:
+                return None
+            page.wait_for_timeout(5_000)
+            try:
+                page.wait_for_selector('script[type="application/ld+json"]', timeout=5_000)
+            except PlaywrightTimeoutError:
+                pass
+        finally:
+            browser.close()
+
+    target_path = urlparse(product_url).path.rstrip("/").lower()
+    fallback_title = title_from_product_url(product_url)
+    best: ProductCandidateRaw | None = None
+    for product in captured_products:
+        # Detail endpoint sometimes returns an empty name; supply a slug-derived
+        # title so _lotus_api_candidate doesn't reject the payload.
+        if not str(product.get("name") or "").strip():
+            product = {**product, "name": fallback_title}
+        candidate = _lotus_api_candidate(product)
+        if not candidate or candidate.current_price <= 0:
+            continue
+        candidate_path = urlparse(candidate.product_url).path.rstrip("/").lower()
+        if candidate_path == target_path:
+            return candidate
+        if best is None:
+            best = candidate
+    if best:
+        if best.product_url != product_url:
+            best.product_url = product_url
+        return best
+    return None

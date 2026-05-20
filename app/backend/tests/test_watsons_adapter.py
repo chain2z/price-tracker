@@ -1,7 +1,7 @@
 import pytest
 
 from app.adapters.base import ProductCandidateRaw
-from app.adapters.watsons import WatsonsAdapter, _watsons_api_candidates
+from app.adapters.watsons import WatsonsAdapter, _extract_watsons_code, _watsons_api_candidates
 
 
 def test_watsons_api_candidates_map_products_to_ranked_rows():
@@ -55,3 +55,36 @@ async def test_watsons_falls_back_to_playwright_when_api_fails(monkeypatch):
 
     assert len(rows) == 1
     assert rows[0].title == "Fallback product"
+
+
+def test_extract_watsons_code_handles_bp_and_bare_digits():
+    assert _extract_watsons_code("https://www.watsons.co.th/th/some-slug/p/BP_123456") == "BP_123456"
+    assert _extract_watsons_code("https://www.watsons.co.th/th/p/123456") == "BP_123456"
+    assert _extract_watsons_code("https://example.com/no-code-here") is None
+
+
+@pytest.mark.asyncio
+async def test_watsons_fetch_product_detail_uses_product_api(monkeypatch):
+    adapter = WatsonsAdapter()
+
+    async def fake_fetch(code):
+        assert code == "BP_123456"
+        return {
+            "name": "Vaseline Gluta-Hya Serum Burst Body Wash 450ml",
+            "code": "BP_123456",
+            "price": {"value": 175, "formattedValue": "฿175.00"},
+            "wasPrice": {"value": 259, "formattedValue": "฿259.00"},
+            "brand": {"name": "Vaseline"},
+            "images": [{"url": "/medias/product.jpg"}],
+        }
+
+    monkeypatch.setattr("app.adapters.watsons._fetch_watsons_product", fake_fetch)
+
+    url = "https://www.watsons.co.th/th/vaseline-gluta-hya/p/BP_123456"
+    candidate = await adapter.fetch_product_detail(url)
+
+    assert candidate is not None
+    assert candidate.product_url == url
+    assert candidate.current_price == 175
+    assert candidate.original_price == 259
+    assert candidate.title.startswith("Vaseline Gluta-Hya")
