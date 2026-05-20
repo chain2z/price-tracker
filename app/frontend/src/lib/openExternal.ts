@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+
 declare global {
   interface Window {
     __TAURI__?: {
@@ -19,11 +21,18 @@ export async function openExternal(url: string): Promise<void> {
 }
 
 export async function openManyExternal(urls: string[]): Promise<void> {
-  const unique = Array.from(new Set(urls.filter(Boolean)));
+  const unique = Array.from(new Set(urls.filter((url) => url.startsWith("http://") || url.startsWith("https://"))));
   if (unique.length > 10 && !window.confirm(`กำลังจะเปิด ${unique.length} แท็บ ต้องการดำเนินการต่อหรือไม่?`)) {
     return;
   }
-  for (const url of unique) {
-    await openExternal(url);
+  if (unique.length > 0) {
+    try {
+      await invoke("open_urls_in_browser_window", { urls: unique });
+      return;
+    } catch (error) {
+      console.error("Could not open URLs in a browser window.", error);
+      window.alert("เปิดแท็บทั้งหมดผ่านแอปเดสก์ท็อปไม่สำเร็จ กรุณาปิดแล้วเปิดแอปใหม่เพื่อโหลดคำสั่งล่าสุด");
+      return;
+    }
   }
 }

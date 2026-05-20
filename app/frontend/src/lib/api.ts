@@ -3,6 +3,7 @@ import type {
   PriceSnapshot,
   RefreshResponse,
   SearchResponse,
+  SearchStreamEvent,
   StoreInfo,
   StoreSlug,
   WatchlistCollection,
@@ -35,6 +36,54 @@ export function searchProducts(input: { query: string; category?: string; stores
     method: "POST",
     body: jsonBody({ ...input, query: encodeURIComponent(input.query) })
   });
+}
+
+export async function searchProductsStream(
+  input: { query: string; category?: string; stores: StoreSlug[]; topK?: number },
+  onEvent: (event: SearchStreamEvent) => void,
+  signal?: AbortSignal
+) {
+  const response = await fetch(`${API_BASE}/api/search/stream`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: jsonBody({ ...input, query: encodeURIComponent(input.query) }),
+    signal
+  });
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(detail || "Search failed");
+  }
+  if (!response.body) throw new Error("Search stream is not available");
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let finalResponse: SearchResponse | null = null;
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) continue;
+      const event = JSON.parse(trimmed) as SearchStreamEvent;
+      onEvent(event);
+      if (event.type === "done") finalResponse = event.response;
+    }
+  }
+
+  const trailing = buffer.trim();
+  if (trailing) {
+    const event = JSON.parse(trailing) as SearchStreamEvent;
+    onEvent(event);
+    if (event.type === "done") finalResponse = event.response;
+  }
+
+  if (!finalResponse) throw new Error("Search stream ended before completion");
+  return finalResponse;
 }
 
 export function clearSearchCache() {

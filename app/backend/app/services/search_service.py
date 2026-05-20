@@ -2,6 +2,7 @@ import asyncio
 import json
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from typing import AsyncIterator
 
 from sqlmodel import Session, select
 
@@ -12,8 +13,8 @@ from app.models import ProductCandidate, SearchSession, Store
 from app.schemas import ProductCandidateOut, SearchResponse, StoreStatus
 from app.services.location_service import get_location_context
 from app.services.matching_service import score_and_sort_candidates
-from app.utils.time import utc_now
 from app.utils.text_normalization import normalize_text
+from app.utils.time import utc_now
 
 
 @dataclass
@@ -103,6 +104,82 @@ async def _search_one_store(adapter, query: str, category: str | None, location,
         return adapter.slug, [], StoreStatus(status="unknown_error", message=f"เกิดข้อผิดพลาดระหว่างค้นหา: {exc}")
 
 
+def _persist_store_results(
+    session: Session,
+    search_session: SearchSession,
+    db_stores: dict[str, Store],
+    query: str,
+    category: str | None,
+    store_slug: str,
+    rows: list[ProductCandidateRaw],
+    result_limit: int,
+) -> list[ProductCandidateOut]:
+    scored = score_and_sort_candidates(query, rows, category, limit=result_limit)
+    store_name = db_stores.get(store_slug).name if db_stores.get(store_slug) else store_slug
+    output: list[ProductCandidateOut] = []
+    for item in scored:
+        candidate = ProductCandidate(
+            search_session_id=search_session.id or 0,
+            store_slug=store_slug,
+            title=item.raw.title,
+            normalized_title=item.normalized_title,
+            brand=item.raw.brand,
+            size_text=item.raw.size_text,
+            size_value=item.size.size_value if item.size else None,
+            size_unit=item.size.size_unit if item.size else None,
+            product_url=item.raw.product_url,
+            image_url=item.raw.image_url,
+            current_price=item.raw.current_price,
+            original_price=item.raw.original_price,
+            promotion_price=item.raw.promotion_price,
+            member_price=item.raw.member_price,
+            discount_text=item.raw.discount_text,
+            delivery_fee=item.raw.delivery_fee,
+            delivery_fee_status=item.raw.delivery_fee_status,
+            availability=item.raw.availability,
+            match_score=item.match_score,
+            match_reason=item.match_reason,
+            raw_payload_json=json.dumps(item.raw.raw_payload),
+            fetched_at=item.raw.fetched_at,
+        )
+        session.add(candidate)
+        session.commit()
+        session.refresh(candidate)
+        output.append(_candidate_out(candidate, store_name))
+    return output
+
+
+def _search_cache_key(query: str, category: str | None, store_list: list[str], result_limit: int) -> str:
+    return json.dumps({"query": normalize_text(query), "category": category, "stores": sorted(store_list), "top_k": result_limit})
+
+
+def _search_context(
+    session: Session,
+    query: str,
+    category: str | None,
+    stores: list[str],
+    top_k: int | None,
+    storage_query: str | None,
+):
+    result_limit = _clamp_top_k(top_k)
+    normalized = normalize_text(query)
+    store_list = [slug for slug in stores if slug]
+    safe_query = storage_query or query
+    search_session = SearchSession(query=safe_query, normalized_query=normalized, category=category)
+    session.add(search_session)
+    session.commit()
+    session.refresh(search_session)
+    db_stores = {store.slug: store for store in session.exec(select(Store)).all()}
+    adapters = get_adapters()
+    location = get_location_context(session)
+    selected_adapters = [
+        adapters[slug]
+        for slug in store_list
+        if slug in adapters and db_stores.get(slug, Store(name="", slug=slug, base_url="")).enabled
+    ]
+    return result_limit, store_list, safe_query, search_session, db_stores, location, selected_adapters
+
+
 async def search_products(
     session: Session,
     query: str,
@@ -113,69 +190,43 @@ async def search_products(
 ) -> SearchResponse:
     settings = get_settings()
     result_limit = _clamp_top_k(top_k)
-    normalized = normalize_text(query)
     store_list = [slug for slug in stores if slug]
-    cache_key = json.dumps({"query": normalized, "category": category, "stores": sorted(store_list), "top_k": result_limit})
+    cache_key = _search_cache_key(query, category, store_list, result_limit)
     now = datetime.now(timezone.utc)
     cached = _SEARCH_CACHE.get(cache_key)
     if cached and cached.expires_at > now:
         return cached.response
 
-    safe_query = storage_query or query
-    search_session = SearchSession(query=safe_query, normalized_query=normalized, category=category)
-    session.add(search_session)
-    session.commit()
-    session.refresh(search_session)
-
-    db_stores = {store.slug: store for store in session.exec(select(Store)).all()}
-    adapters = get_adapters()
-    location = get_location_context(session)
+    result_limit, store_list, safe_query, search_session, db_stores, location, selected_adapters = _search_context(
+        session,
+        query,
+        category,
+        stores,
+        top_k,
+        storage_query,
+    )
     semaphore = asyncio.Semaphore(settings.max_concurrent_store_searches)
 
     async def guarded(adapter):
         async with semaphore:
             return await _search_one_store(adapter, query, category, location, result_limit)
 
-    selected_adapters = [adapters[slug] for slug in store_list if slug in adapters and db_stores.get(slug, Store(name="", slug=slug, base_url="")).enabled]
     raw_results = await asyncio.gather(*(guarded(adapter) for adapter in selected_adapters))
 
     results_by_store: dict[str, list[ProductCandidateOut]] = {}
     statuses: dict[str, StoreStatus] = {}
     for store_slug, rows, status in raw_results:
         statuses[store_slug] = status
-        scored = score_and_sort_candidates(query, rows, category, limit=result_limit)
-        store_name = db_stores.get(store_slug).name if db_stores.get(store_slug) else store_slug
-        output: list[ProductCandidateOut] = []
-        for item in scored:
-            candidate = ProductCandidate(
-                search_session_id=search_session.id or 0,
-                store_slug=store_slug,
-                title=item.raw.title,
-                normalized_title=item.normalized_title,
-                brand=item.raw.brand,
-                size_text=item.raw.size_text,
-                size_value=item.size.size_value if item.size else None,
-                size_unit=item.size.size_unit if item.size else None,
-                product_url=item.raw.product_url,
-                image_url=item.raw.image_url,
-                current_price=item.raw.current_price,
-                original_price=item.raw.original_price,
-                promotion_price=item.raw.promotion_price,
-                member_price=item.raw.member_price,
-                discount_text=item.raw.discount_text,
-                delivery_fee=item.raw.delivery_fee,
-                delivery_fee_status=item.raw.delivery_fee_status,
-                availability=item.raw.availability,
-                match_score=item.match_score,
-                match_reason=item.match_reason,
-                raw_payload_json=json.dumps(item.raw.raw_payload),
-                fetched_at=item.raw.fetched_at,
-            )
-            session.add(candidate)
-            session.commit()
-            session.refresh(candidate)
-            output.append(_candidate_out(candidate, store_name))
-        results_by_store[store_slug] = output
+        results_by_store[store_slug] = _persist_store_results(
+            session,
+            search_session,
+            db_stores,
+            query,
+            category,
+            store_slug,
+            rows,
+            result_limit,
+        )
 
     for slug in store_list:
         statuses.setdefault(slug, StoreStatus(status="adapter_not_found", message="ไม่พบตัวเชื่อมต่อร้านค้า"))
@@ -190,3 +241,109 @@ async def search_products(
     )
     _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
     return response
+
+
+async def stream_search_products(
+    session: Session,
+    query: str,
+    category: str | None,
+    stores: list[str],
+    top_k: int | None = None,
+    storage_query: str | None = None,
+) -> AsyncIterator[dict]:
+    settings = get_settings()
+    result_limit = _clamp_top_k(top_k)
+    store_list = [slug for slug in stores if slug]
+    cache_key = _search_cache_key(query, category, store_list, result_limit)
+    now = datetime.now(timezone.utc)
+    cached = _SEARCH_CACHE.get(cache_key)
+    if cached and cached.expires_at > now:
+        response = cached.response
+        yield {
+            "type": "start",
+            "sessionId": response.sessionId,
+            "query": response.query,
+            "resultsByStore": {slug: [] for slug in store_list},
+            "storeStatuses": {slug: StoreStatus(status="loading").model_dump(mode="json") for slug in store_list},
+            "storeSearchUrls": response.storeSearchUrls,
+        }
+        for slug in store_list:
+            yield {
+                "type": "store_result",
+                "storeSlug": slug,
+                "results": [item.model_dump(mode="json") for item in response.resultsByStore.get(slug, [])],
+                "status": response.storeStatuses.get(slug, StoreStatus(status="adapter_not_found")).model_dump(mode="json"),
+            }
+        yield {"type": "done", "response": response.model_dump(mode="json")}
+        return
+
+    result_limit, store_list, safe_query, search_session, db_stores, location, selected_adapters = _search_context(
+        session,
+        query,
+        category,
+        stores,
+        top_k,
+        storage_query,
+    )
+    search_urls = _store_search_urls(query, store_list)
+    results_by_store: dict[str, list[ProductCandidateOut]] = {slug: [] for slug in store_list}
+    statuses: dict[str, StoreStatus] = {slug: StoreStatus(status="loading") for slug in store_list}
+    selected_slugs = {adapter.slug for adapter in selected_adapters}
+    for slug in store_list:
+        if slug not in selected_slugs:
+            statuses[slug] = StoreStatus(status="adapter_not_found", message="ไม่พบตัวเชื่อมต่อร้านค้า")
+
+    yield {
+        "type": "start",
+        "sessionId": search_session.id or 0,
+        "query": safe_query,
+        "resultsByStore": results_by_store,
+        "storeStatuses": {slug: status.model_dump(mode="json") for slug, status in statuses.items()},
+        "storeSearchUrls": search_urls,
+    }
+
+    semaphore = asyncio.Semaphore(settings.max_concurrent_store_searches)
+
+    async def guarded(adapter):
+        async with semaphore:
+            return await _search_one_store(adapter, query, category, location, result_limit)
+
+    tasks = [asyncio.create_task(guarded(adapter)) for adapter in selected_adapters]
+    try:
+        for task in asyncio.as_completed(tasks):
+            store_slug, rows, status = await task
+            statuses[store_slug] = status
+            results_by_store[store_slug] = _persist_store_results(
+                session,
+                search_session,
+                db_stores,
+                query,
+                category,
+                store_slug,
+                rows,
+                result_limit,
+            )
+            yield {
+                "type": "store_result",
+                "storeSlug": store_slug,
+                "results": [item.model_dump(mode="json") for item in results_by_store[store_slug]],
+                "status": status.model_dump(mode="json"),
+            }
+    finally:
+        for task in tasks:
+            if not task.done():
+                task.cancel()
+
+    for slug in store_list:
+        results_by_store.setdefault(slug, [])
+        statuses.setdefault(slug, StoreStatus(status="adapter_not_found", message="ไม่พบตัวเชื่อมต่อร้านค้า"))
+
+    response = SearchResponse(
+        sessionId=search_session.id or 0,
+        query=safe_query,
+        resultsByStore=results_by_store,
+        storeStatuses=statuses,
+        storeSearchUrls=search_urls,
+    )
+    _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+    yield {"type": "done", "response": response.model_dump(mode="json")}

@@ -31,6 +31,16 @@ export interface SearchResponse {
   storeSearchUrls: Partial<Record<StoreSlug, string>>;
 }
 
+export type SearchStreamEvent =
+  | SearchResponse & { type: "start" }
+  | {
+      type: "store_result";
+      storeSlug: StoreSlug;
+      results: ProductCandidate[];
+      status: { status: string; message?: string | null };
+    }
+  | { type: "done"; response: SearchResponse };
+
 export interface WatchlistItem {
   id: number;
   collectionId?: number | null;
@@ -61,12 +71,16 @@ export interface WatchlistTag {
   id: number;
   name: string;
   color: string;
+  isSystem: boolean;
+  storeSlug?: StoreSlug | null;
 }
 
 export interface WatchlistCollection {
   id: number;
   name: string;
   color: string;
+  isSystem: boolean;
+  storeSlug?: StoreSlug | null;
   itemCount: number;
   createdAt: string;
   updatedAt: string;

@@ -69,6 +69,8 @@ class WatchlistCollectionOut(BaseModel):
     id: int
     name: str
     color: str
+    isSystem: bool = False
+    storeSlug: Optional[str] = None
     itemCount: int = 0
     createdAt: datetime
     updatedAt: datetime
@@ -88,6 +90,8 @@ class WatchlistTagOut(BaseModel):
     id: int
     name: str
     color: str
+    isSystem: bool = False
+    storeSlug: Optional[str] = None
 
 
 class WatchlistItemOut(BaseModel):

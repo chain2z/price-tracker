@@ -1,6 +1,10 @@
 import asyncio
 import os
+import re
 import unicodedata
+from typing import Any
+
+import httpx
 
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
 from app.adapters.browser_search import (
@@ -12,10 +16,26 @@ from app.adapters.browser_search import (
     raw_search_item_to_candidate,
     scrape_search_page,
     select_top_candidates,
+    url_friendly_query,
 )
+from app.utils.price_parser import parse_price
+from app.utils.size_parser import parse_size
+from app.utils.text_normalization import detect_brand
 
 
 TOPS_PRODUCT_URL_PATTERN = r"https?://www\.tops\.co\.th/(?:th|en)/[^/?#]+-\d{8,}(?:[?#].*)?$"
+TOPS_SITE_ORIGIN = "https://www.tops.co.th"
+TOPS_ASSET_ORIGIN = "https://assets.tops.co.th"
+TOPS_HTML_HEADERS = {
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
+    "Accept-Language": "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7",
+    "Cache-Control": "no-cache",
+    "Pragma": "no-cache",
+    "Sec-Fetch-Dest": "document",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Site": "none",
+    "Upgrade-Insecure-Requests": "1",
+}
 
 TOPS_LOTUS_SEARCH_CONFIG = SearchPageConfig(
     store_slug="tops",
@@ -64,6 +84,135 @@ def tops_search_queries(query: str) -> list[str]:
         if term in normalized_query and term != normalized_query and term not in variants:
             variants.append(term)
     return variants
+
+
+def extract_tops_build_id(html: str) -> str | None:
+    for pattern in (r'"buildId"\s*:\s*"([^"]+)"', r"/_next/data/([^/]+)/"):
+        match = re.search(pattern, html)
+        if match:
+            return match.group(1)
+    return None
+
+
+def _tops_image_url(value: Any) -> str | None:
+    if isinstance(value, list):
+        for item in value:
+            image = _tops_image_url(item)
+            if image:
+                return image
+        return None
+    if isinstance(value, dict):
+        for key in ("url", "src", "imageUrl", "pimImage"):
+            image = _tops_image_url(value.get(key))
+            if image:
+                return image
+        return None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    image = value.strip()
+    if image.startswith("//"):
+        return f"https:{image}"
+    if image.startswith(("http://", "https://")):
+        return image
+    if image.startswith("/"):
+        return f"{TOPS_ASSET_ORIGIN}{image}"
+    return f"{TOPS_ASSET_ORIGIN}/{image}"
+
+
+def _tops_product_url(product: dict[str, Any]) -> str:
+    for key in ("productUrl", "url", "href"):
+        value = product.get(key)
+        if isinstance(value, str) and value.strip():
+            url = value.strip()
+            if url.startswith(("http://", "https://")):
+                return url
+            return f"{TOPS_SITE_ORIGIN}/{url.lstrip('/')}"
+    slug = product.get("slugName") or product.get("slug")
+    if isinstance(slug, str) and slug.strip():
+        return f"{TOPS_SITE_ORIGIN}/th/{slug.strip().lstrip('/')}"
+    sku = product.get("sku") or product.get("prCode") or product.get("id")
+    if sku:
+        return f"{TOPS_SITE_ORIGIN}/th/search/{sku}"
+    return f"{TOPS_SITE_ORIGIN}/th"
+
+
+def _tops_next_candidate(product: dict[str, Any]) -> ProductCandidateRaw | None:
+    title = str(product.get("name") or product.get("nameEN") or product.get("title") or "").strip()
+    if not title:
+        return None
+    current_price = parse_price(product.get("price") or product.get("sellingPrice") or product.get("finalPrice"))
+    if current_price is None:
+        return None
+
+    original_price = parse_price(product.get("originalPrice") or product.get("wasPrice") or product.get("basePrice"))
+    stock_available = parse_price(product.get("stockAvail"))
+    brand_value = product.get("brand")
+    brand = brand_value.get("name") if isinstance(brand_value, dict) else brand_value
+    name_en = str(product.get("nameEN") or "").strip()
+    sku = product.get("sku") or product.get("prCode") or product.get("id")
+    parsed_size = parse_size(f"{title} {name_en}")
+    image_url = (
+        _tops_image_url(product.get("pimImage"))
+        or _tops_image_url(product.get("image"))
+        or _tops_image_url(product.get("images"))
+    )
+
+    return ProductCandidateRaw(
+        store_slug="tops",
+        store_name="Tops Thailand",
+        title=title[:220],
+        product_url=_tops_product_url(product),
+        current_price=current_price,
+        brand=str(brand).strip() if brand else detect_brand(f"{title} {name_en}"),
+        size_text=parsed_size.size_text if parsed_size else None,
+        image_url=image_url,
+        original_price=original_price if original_price and original_price != current_price else None,
+        delivery_fee_status="unknown",
+        availability="in_stock" if (stock_available or 0) > 0 else "out_of_stock" if stock_available == 0 else "unknown",
+        raw_payload={
+            "source": "tops_next_data_search",
+            "sku": sku,
+            "stock_available": stock_available,
+            "matching_text": " ".join(str(value) for value in (title, name_en, brand or "", sku or "") if value),
+        },
+    )
+
+
+async def _tops_build_id(client: httpx.AsyncClient, query: str) -> str | None:
+    search_url = build_search_url(TOPS_LOTUS_SEARCH_CONFIG.url_template, query)
+    response = await client.get(search_url, headers=TOPS_HTML_HEADERS)
+    response.raise_for_status()
+    return extract_tops_build_id(response.text)
+
+
+async def scrape_tops_next_search(query: str, limit: int, live_query: str | None = None) -> list[ProductCandidateRaw]:
+    search_query = live_query or browser_search_query(query)
+    headers = {
+        "User-Agent": SEARCH_USER_AGENT,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7",
+        "Referer": build_search_url(TOPS_LOTUS_SEARCH_CONFIG.url_template, search_query),
+    }
+    async with httpx.AsyncClient(headers=headers, timeout=25.0, verify=False, follow_redirects=True) as client:
+        build_id = await _tops_build_id(client, search_query)
+        if not build_id:
+            return []
+        encoded_query = url_friendly_query(search_query)
+        next_url = f"{TOPS_SITE_ORIGIN}/_next/data/{build_id}/th/search/{encoded_query}.json"
+        response = await client.get(next_url, params={"slug": search_query})
+        response.raise_for_status()
+        payload = response.json()
+
+    page_props = payload.get("pageProps") if isinstance(payload, dict) else None
+    data = page_props.get("data") if isinstance(page_props, dict) else None
+    products = data.get("products") if isinstance(data, dict) else []
+    candidates = [
+        candidate
+        for product in products
+        if isinstance(product, dict)
+        if (candidate := _tops_next_candidate(product))
+    ]
+    return select_top_candidates(query, dedupe_candidates(candidates), limit=limit)
 
 
 def _scrape_tops_search_sync(query: str, limit: int, live_query_override: str | None = None) -> list[ProductCandidateRaw]:
@@ -189,6 +338,14 @@ class TopsAdapter(StoreAdapter):
     ) -> list[ProductCandidateRaw]:
         result_limit = limit or 3
         first_error: Exception | None = None
+        for live_query in tops_search_queries(query):
+            try:
+                rows = await scrape_tops_next_search(query, result_limit, live_query=live_query)
+                if rows:
+                    return rows
+            except Exception as exc:
+                first_error = first_error or exc
+
         for live_query in tops_search_queries(query):
             try:
                 rows = await scrape_tops_search(query, result_limit, live_query=live_query)

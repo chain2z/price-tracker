@@ -85,6 +85,8 @@ class WatchlistCollection(TimestampMixin, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True)
     color: str = "#0f766e"
+    is_system: bool = Field(default=False, nullable=False)
+    store_slug: Optional[str] = Field(default=None, index=True)
 
 
 class WatchlistItemTag(SQLModel, table=True):

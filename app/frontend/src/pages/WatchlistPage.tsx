@@ -15,15 +15,17 @@ import { availabilityLabel, formatBaht, formatDateTime } from "../lib/format";
 import { openExternal } from "../lib/openExternal";
 import OpenPagesButton from "../components/OpenPagesButton";
 import { useUiStore } from "../stores/uiStore";
-
-type CollectionFilter = "all" | "none" | number;
+import type { WatchlistCollection } from "../lib/types";
 
 const collectionColors = ["#0f766e", "#00a0b0", "#d97706", "#7c3aed", "#dc2626", "#2563eb"];
 
 export default function WatchlistPage() {
   const queryClient = useQueryClient();
   const { showToast } = useUiStore();
-  const [selectedCollection, setSelectedCollection] = useState<CollectionFilter>("all");
+  const [selectedTagIds, setSelectedTagIds] = useState<number[]>([]);
+  const [showUntaggedOnly, setShowUntaggedOnly] = useState(false);
+  const [tagSearchQuery, setTagSearchQuery] = useState("");
+  const [itemSearchQuery, setItemSearchQuery] = useState("");
   const [newCollectionName, setNewCollectionName] = useState("");
   const [newCollectionColor, setNewCollectionColor] = useState(collectionColors[0]);
   const [openTagMenuFor, setOpenTagMenuFor] = useState<number | null>(null);
@@ -34,13 +36,44 @@ export default function WatchlistPage() {
   const collections = collectionsQuery.data ?? [];
   const items = watchlist.data ?? [];
   const getItemTagIds = (item: { tagIds?: number[]; collectionId?: number | null }) => item.tagIds ?? (item.collectionId ? [item.collectionId] : []);
-  const ungroupedCount = items.filter((item) => getItemTagIds(item).length === 0).length;
+  const collectionById = useMemo(() => new Map(collections.map((collection) => [collection.id, collection])), [collections]);
+  const hasUserTag = (item: { tagIds?: number[]; collectionId?: number | null }) =>
+    getItemTagIds(item).some((tagId) => collectionById.get(tagId)?.isSystem === false);
+  const ungroupedCount = items.filter((item) => !hasUserTag(item)).length;
+  const visibleCollections = useMemo(() => {
+    const query = tagSearchQuery.trim().toLowerCase();
+    if (!query) return collections;
+    return collections.filter((collection) => collection.name.toLowerCase().includes(query));
+  }, [collections, tagSearchQuery]);
 
   const filteredItems = useMemo(() => {
-    if (selectedCollection === "all") return items;
-    if (selectedCollection === "none") return items.filter((item) => getItemTagIds(item).length === 0);
-    return items.filter((item) => getItemTagIds(item).includes(selectedCollection));
-  }, [items, selectedCollection]);
+    const tagFilteredItems = showUntaggedOnly ? items.filter((item) => !hasUserTag(item)) : selectedTagIds.length === 0 ? items : items.filter((item) => {
+      const itemTagIds = getItemTagIds(item);
+      return selectedTagIds.every((tagId) => itemTagIds.includes(tagId));
+    });
+    const query = itemSearchQuery.trim().toLowerCase();
+    if (!query) return tagFilteredItems;
+    return tagFilteredItems.filter((item) => {
+      const tagNames = getItemTagIds(item).map((tagId) => collectionById.get(tagId)?.name ?? "").join(" ");
+      return [
+        item.displayName,
+        item.productTitle,
+        item.userQuery,
+        item.storeName,
+        item.storeSlug,
+        item.brand,
+        item.sizeText,
+        tagNames
+      ].filter(Boolean).join(" ").toLowerCase().includes(query);
+    });
+  }, [items, selectedTagIds, showUntaggedOnly, itemSearchQuery, collectionById]);
+
+  const toggleSelectedTag = (tagId: number) => {
+    setShowUntaggedOnly(false);
+    setSelectedTagIds((current) => current.includes(tagId) ? current.filter((id) => id !== tagId) : [...current, tagId]);
+  };
+
+  const canApplyTagToItem = (collection: WatchlistCollection, itemStoreSlug: string) => !collection.storeSlug || collection.storeSlug === itemStoreSlug;
 
   const invalidateWatchlist = () => {
     queryClient.invalidateQueries({ queryKey: ["watchlist"] });
@@ -74,7 +107,8 @@ export default function WatchlistPage() {
     mutationFn: () => createWatchlistCollection({ name: newCollectionName, color: newCollectionColor }),
     onSuccess: (collection) => {
       setNewCollectionName("");
-      setSelectedCollection(collection.id);
+      setShowUntaggedOnly(false);
+      setSelectedTagIds([collection.id]);
       invalidateWatchlist();
       showToast("สร้างแท็กแล้ว", "success");
     },
@@ -93,7 +127,7 @@ export default function WatchlistPage() {
   const deleteCollectionMutation = useMutation({
     mutationFn: deleteWatchlistCollection,
     onSuccess: (_response, deletedId) => {
-      if (selectedCollection === deletedId) setSelectedCollection("all");
+      setSelectedTagIds((current) => current.filter((tagId) => tagId !== deletedId));
       invalidateWatchlist();
       showToast("ลบแท็กแล้ว สินค้าถูกย้ายไปไม่มีแท็ก", "success");
     }
@@ -125,27 +159,41 @@ export default function WatchlistPage() {
               <span>{items.length}</span>
             </div>
 
-            <button className={`collection-row ${selectedCollection === "all" ? "active" : ""}`} onClick={() => setSelectedCollection("all")}>
+            <input
+              className="watchlist-search"
+              value={tagSearchQuery}
+              onChange={(event) => setTagSearchQuery(event.target.value)}
+              placeholder="ค้นหาแท็ก"
+            />
+
+            <button className={`collection-row ${!showUntaggedOnly && selectedTagIds.length === 0 ? "active" : ""}`} onClick={() => {
+              setShowUntaggedOnly(false);
+              setSelectedTagIds([]);
+            }}>
               <Tags size={16} />
               <span>ทั้งหมด</span>
               <b>{items.length}</b>
             </button>
-            <button className={`collection-row ${selectedCollection === "none" ? "active" : ""}`} onClick={() => setSelectedCollection("none")}>
+            <button className={`collection-row ${showUntaggedOnly ? "active" : ""}`} onClick={() => {
+              setShowUntaggedOnly(true);
+              setSelectedTagIds([]);
+            }}>
               <Tag size={16} />
               <span>ไม่มีแท็ก</span>
               <b>{ungroupedCount}</b>
             </button>
 
             <div className="collection-list">
-              {collections.map((collection) => (
-                <div key={collection.id} className={`collection-row-wrapper ${selectedCollection === collection.id ? "active" : ""}`}>
-                  <button className="collection-row" onClick={() => setSelectedCollection(collection.id)}>
+              {visibleCollections.map((collection) => (
+                <div key={collection.id} className={`collection-row-wrapper ${collection.isSystem ? "system" : ""} ${selectedTagIds.includes(collection.id) ? "active" : ""}`}>
+                  <button className="collection-row" onClick={() => toggleSelectedTag(collection.id)}>
                     <i style={{ background: collection.color }} />
                     <span>{collection.name}</span>
                     <b>{collection.itemCount}</b>
                   </button>
                   <button
                     className="mini-icon-button"
+                    disabled={collection.isSystem}
                     title="แก้ไขแท็ก"
                     onClick={() => setEditingCollection({ id: collection.id, name: collection.name, color: collection.color })}
                   >
@@ -153,6 +201,7 @@ export default function WatchlistPage() {
                   </button>
                   <button
                     className="mini-icon-button"
+                    disabled={collection.isSystem}
                     title="ลบแท็ก"
                     onClick={() => {
                       if (window.confirm(`ลบแท็ก "${collection.name}"? สินค้าที่ใช้แท็กนี้จะยังอยู่ในรายการติดตาม`)) {
@@ -164,6 +213,7 @@ export default function WatchlistPage() {
                   </button>
                 </div>
               ))}
+              {visibleCollections.length === 0 && <span className="tag-menu-empty">ไม่พบแท็ก</span>}
             </div>
 
             <div className="collection-create">
@@ -193,7 +243,14 @@ export default function WatchlistPage() {
             </div>
           </aside>
 
-          <div className="watch-grid">
+          <div className="watchlist-results">
+            <input
+              className="watchlist-search"
+              value={itemSearchQuery}
+              onChange={(event) => setItemSearchQuery(event.target.value)}
+              placeholder="ค้นหารายการติดตาม"
+            />
+            <div className="watch-grid">
             {filteredItems.map((item) => {
               const tagIds = getItemTagIds(item);
               const assignedCollections = collections.filter((collection) => tagIds.includes(collection.id));
@@ -228,9 +285,12 @@ export default function WatchlistPage() {
                         key={collection.id}
                         type="button"
                         className="tag-chip active"
+                        disabled={collection.isSystem}
                         style={{ "--tag-color": collection.color } as CSSProperties}
                         title="นำแท็กออก"
-                        onClick={() => updateMutation.mutate({ id: item.id, tagIds: tagIds.filter((tagId) => tagId !== collection.id) })}
+                        onClick={() => {
+                          if (!collection.isSystem) updateMutation.mutate({ id: item.id, tagIds: tagIds.filter((tagId) => tagId !== collection.id) });
+                        }}
                       >
                         <i />
                         {collection.name}
@@ -248,14 +308,16 @@ export default function WatchlistPage() {
                       </button>
                       {isTagMenuOpen && (
                         <div className="tag-menu">
-                          {collections.map((collection) => {
+                          {collections.filter((collection) => canApplyTagToItem(collection, item.storeSlug)).map((collection) => {
                             const isActive = tagIds.includes(collection.id);
                             return (
                               <button
                                 key={collection.id}
                                 type="button"
                                 className={isActive ? "active" : ""}
+                                disabled={collection.isSystem && isActive}
                                 onClick={() => {
+                                  if (collection.isSystem && isActive) return;
                                   const nextTagIds = isActive ? tagIds.filter((tagId) => tagId !== collection.id) : [...tagIds, collection.id];
                                   updateMutation.mutate({ id: item.id, tagIds: nextTagIds });
                                 }}
@@ -293,6 +355,8 @@ export default function WatchlistPage() {
               </article>
               );
             })}
+              {filteredItems.length === 0 && <div className="empty-state">ไม่พบรายการติดตาม</div>}
+            </div>
           </div>
         </div>
       )}

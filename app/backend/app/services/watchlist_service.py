@@ -37,6 +37,15 @@ def _watchlist_tags(session: Session, watched_id: int) -> list[WatchlistCollecti
     return sorted(collections, key=lambda collection: collection.name)
 
 
+def _store_tag(session: Session, store_slug: str) -> WatchlistCollection | None:
+    return session.exec(
+        select(WatchlistCollection).where(
+            WatchlistCollection.is_system == True,  # noqa: E712
+            WatchlistCollection.store_slug == store_slug,
+        )
+    ).first()
+
+
 def watchlist_out(session: Session, item: WatchedProduct) -> WatchlistItemOut:
     stores = _store_names(session)
     tags = _watchlist_tags(session, item.id or 0)
@@ -50,7 +59,16 @@ def watchlist_out(session: Session, item: WatchedProduct) -> WatchlistItemOut:
         collectionId=fallback_collection_id,
         collectionName=fallback_collection_name,
         tagIds=[tag.id or 0 for tag in tags],
-        tags=[WatchlistTagOut(id=tag.id or 0, name=tag.name, color=tag.color) for tag in tags],
+        tags=[
+            WatchlistTagOut(
+                id=tag.id or 0,
+                name=tag.name,
+                color=tag.color,
+                isSystem=tag.is_system,
+                storeSlug=tag.store_slug,
+            )
+            for tag in tags
+        ],
         displayName=item.display_name,
         userQuery=item.user_query,
         storeSlug=item.store_slug,
@@ -85,21 +103,35 @@ def _clean_tag_ids(tag_ids: list[int] | None) -> list[int]:
     return clean
 
 
-def _validate_tag_ids(session: Session, tag_ids: list[int]) -> None:
+def _validate_tag_ids(session: Session, tag_ids: list[int], store_slug: str | None = None) -> None:
     for tag_id in tag_ids:
-        _validate_collection(session, tag_id)
+        collection = session.get(WatchlistCollection, tag_id)
+        if not collection:
+            raise ValueError("Tag not found")
+        if store_slug and collection.is_system and collection.store_slug != store_slug:
+            raise ValueError("Store tags can only be used with items from that store")
+
+
+def _normalize_item_tag_ids(session: Session, store_slug: str, tag_ids: list[int] | None) -> list[int]:
+    clean_tag_ids = _clean_tag_ids(tag_ids)
+    _validate_tag_ids(session, clean_tag_ids, store_slug)
+    store_tag = _store_tag(session, store_slug)
+    if store_tag and store_tag.id and store_tag.id not in clean_tag_ids:
+        clean_tag_ids.insert(0, store_tag.id)
+    return clean_tag_ids
 
 
 def _set_item_tags(session: Session, item: WatchedProduct, tag_ids: list[int]) -> None:
     watched_id = item.id or 0
+    clean_tag_ids = _normalize_item_tag_ids(session, item.store_slug, tag_ids)
     existing = session.exec(
         select(WatchlistItemTag).where(WatchlistItemTag.watched_product_id == watched_id)
     ).all()
     for link in existing:
         session.delete(link)
-    for tag_id in tag_ids:
+    for tag_id in clean_tag_ids:
         session.add(WatchlistItemTag(watched_product_id=watched_id, collection_id=tag_id))
-    item.collection_id = tag_ids[0] if tag_ids else None
+    item.collection_id = clean_tag_ids[0] if clean_tag_ids else None
 
 
 def add_to_watchlist(
@@ -116,7 +148,7 @@ def add_to_watchlist(
     clean_tag_ids = _clean_tag_ids(tag_ids)
     if collection_id is not None and collection_id not in clean_tag_ids:
         clean_tag_ids.insert(0, collection_id)
-    _validate_tag_ids(session, clean_tag_ids)
+    clean_tag_ids = _normalize_item_tag_ids(session, candidate.store_slug, clean_tag_ids)
     item = WatchedProduct(
         collection_id=clean_tag_ids[0] if clean_tag_ids else None,
         display_name=candidate.title,
@@ -169,6 +201,8 @@ def collection_out(session: Session, collection: WatchlistCollection) -> Watchli
         id=collection.id or 0,
         name=collection.name,
         color=collection.color,
+        isSystem=collection.is_system,
+        storeSlug=collection.store_slug,
         itemCount=count,
         createdAt=collection.created_at,
         updatedAt=collection.updated_at,
@@ -198,6 +232,8 @@ def update_collection(session: Session, collection_id: int, name: str | None = N
     collection = session.get(WatchlistCollection, collection_id)
     if not collection:
         raise ValueError("ไม่พบแท็ก")
+    if collection.is_system:
+        raise ValueError("Store tags cannot be edited")
     if name is not None:
         clean_name = name.strip()
         if not clean_name:
@@ -224,6 +260,8 @@ def delete_collection(session: Session, collection_id: int) -> None:
     collection = session.get(WatchlistCollection, collection_id)
     if not collection:
         raise ValueError("ไม่พบแท็ก")
+    if collection.is_system:
+        raise ValueError("Store tags cannot be deleted")
     links = session.exec(select(WatchlistItemTag).where(WatchlistItemTag.collection_id == collection_id)).all()
     for link in links:
         session.delete(link)
@@ -260,8 +298,7 @@ def update_watchlist_item(
         _validate_collection(session, collection_id)
         _set_item_tags(session, item, [collection_id] if collection_id is not None else [])
     if update_tags:
-        clean_tag_ids = _clean_tag_ids(tag_ids)
-        _validate_tag_ids(session, clean_tag_ids)
+        clean_tag_ids = _normalize_item_tag_ids(session, item.store_slug, tag_ids)
         _set_item_tags(session, item, clean_tag_ids)
     item.updated_at = utc_now()
     session.add(item)

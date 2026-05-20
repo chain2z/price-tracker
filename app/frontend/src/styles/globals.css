@@ -218,6 +218,32 @@ button:disabled {
   margin: 12px 0;
 }
 
+.filter-stack {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.filter-stack .store-filter {
+  margin: 0;
+}
+
+.store-filter {
+  flex-wrap: wrap;
+}
+
+.store-filter-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 160px;
+}
+
+.store-filter-copy small {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 500;
+}
+
 .section-title {
   justify-content: space-between;
   margin-top: 22px;
@@ -400,6 +426,9 @@ button:disabled {
 }
 
 .status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 4px 8px;
   border-radius: 7px;
   font-size: 12px;
@@ -414,6 +443,32 @@ button:disabled {
 .status-badge.warn {
   color: #9a3412;
   background: #ffedd5;
+}
+
+.status-badge.loading {
+  color: #2563eb;
+  background: #dbeafe;
+}
+
+.loading-spinner {
+  width: 18px;
+  height: 18px;
+  border: 2px solid #bfdbfe;
+  border-top-color: #2563eb;
+  border-radius: 999px;
+  animation: spin 0.75s linear infinite;
+}
+
+.loading-spinner.mini {
+  width: 13px;
+  height: 13px;
+  border-width: 2px;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .table-wrap {
@@ -527,6 +582,15 @@ th {
   font-size: 16px;
 }
 
+.watchlist-search {
+  min-height: 36px;
+}
+
+.watchlist-results {
+  display: grid;
+  gap: 12px;
+}
+
 .collection-sidebar-header span, .collection-row b {
   color: #64748b;
   font-size: 12px;
@@ -542,6 +606,10 @@ th {
   grid-template-columns: minmax(0, 1fr) 32px 32px;
   gap: 6px;
   align-items: center;
+}
+
+.collection-row-wrapper.system {
+  grid-template-columns: minmax(0, 1fr) 32px 32px;
 }
 
 .collection-row {
@@ -588,6 +656,11 @@ th {
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   cursor: pointer;
+}
+
+.mini-icon-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
 }
 
 .collection-create {
@@ -639,6 +712,10 @@ th {
   border: 1px solid #cbd5e1;
   border-radius: 999px;
   cursor: pointer;
+}
+
+.tag-chip:disabled {
+  cursor: default;
 }
 
 .tag-chip i {
@@ -708,6 +785,11 @@ th {
 
 .tag-menu button:hover, .tag-menu button.active {
   background: #f1f5f9;
+}
+
+.tag-menu button:disabled {
+  color: #64748b;
+  cursor: not-allowed;
 }
 
 .tag-menu i {

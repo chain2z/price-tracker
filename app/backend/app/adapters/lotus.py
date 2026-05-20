@@ -5,18 +5,21 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 import httpx
 from rapidfuzz import fuzz
 
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
-from app.adapters.browser_search import SearchPageConfig, scrape_search_page
+from app.adapters.browser_search import SEARCH_USER_AGENT, SearchPageConfig, scrape_search_page, select_top_candidates
+from app.utils.price_parser import parse_price
 from app.utils.size_parser import parse_size
 from app.utils.text_normalization import detect_brand, keyword_set, normalize_text
 from app.utils.time import utc_now
 
 
+LOTUS_API_SEARCH_URL = "https://api-o2o.lotuss.com/lotuss-mobile-bff/product/v5/search"
 SITEMAP_INDEX_URL = "https://phoenix.lotuss.com/public/sitemap/th/sitemap.xml"
 SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 PRODUCT_SITEMAP_MARKER = "sitemap-products"
@@ -138,6 +141,87 @@ def _should_keep_product(query: str, product: LotusSitemapProduct, score: float)
     return score >= 58
 
 
+def _nested_price(value: Any) -> float | None:
+    if isinstance(value, dict):
+        for key in ("value", "formattedValue", "price", "finalPrice", "regularPrice", "loyaltyMemberPrice"):
+            price = _nested_price(value.get(key))
+            if price is not None:
+                return price
+        return None
+    return parse_price(value)
+
+
+def _lotus_price_range(product: dict[str, Any], key: str) -> float | None:
+    price_range = product.get("priceRange")
+    if not isinstance(price_range, dict):
+        return None
+    minimum_price = price_range.get("minimumPrice")
+    if not isinstance(minimum_price, dict):
+        return None
+    return _nested_price(minimum_price.get(key))
+
+
+def _lotus_product_url(product: dict[str, Any]) -> str:
+    url_key = product.get("urlKey") or product.get("url_key")
+    if isinstance(url_key, str) and url_key.strip():
+        return f"https://www.lotuss.com/th/product/{url_key.strip().lstrip('/')}"
+    sku = product.get("sku") or product.get("id")
+    if sku:
+        return f"https://www.lotuss.com/th/search/{sku}"
+    return "https://www.lotuss.com/th"
+
+
+def _lotus_api_candidate(product: dict[str, Any]) -> ProductCandidateRaw | None:
+    title = str(product.get("name") or product.get("title") or "").strip()
+    if not title:
+        return None
+
+    is_weighted = str(product.get("sellingType") or "").lower() == "weight"
+    final_price = _lotus_price_range(product, "finalPrice")
+    regular_price = _lotus_price_range(product, "regularPrice")
+    loyalty_price = _lotus_price_range(product, "loyaltyMemberPrice")
+    final_price_per_unit = parse_price(product.get("finalPricePerUOW"))
+    regular_price_per_unit = parse_price(product.get("regularPricePerUOW"))
+    loyalty_price_per_unit = parse_price(product.get("loyaltyMemberPricePerUOW"))
+
+    current_price = final_price_per_unit if is_weighted and final_price_per_unit else final_price or final_price_per_unit or regular_price or regular_price_per_unit
+    if current_price is None:
+        return None
+
+    thumbnail = product.get("thumbnail")
+    image_url = thumbnail.get("url") if isinstance(thumbnail, dict) else None
+    original_price = regular_price_per_unit if is_weighted and regular_price_per_unit else regular_price or regular_price_per_unit
+    member_price = loyalty_price_per_unit if is_weighted and loyalty_price_per_unit else loyalty_price or loyalty_price_per_unit
+    stock_status = str(product.get("stockStatus") or "").upper()
+    stock_on_hand = parse_price(product.get("stockOnHand"))
+    parsed_size = parse_size(title)
+    sku = product.get("sku") or product.get("id")
+    brand_value = product.get("brand") or product.get("brandName")
+    brand = brand_value.get("name") if isinstance(brand_value, dict) else brand_value
+
+    return ProductCandidateRaw(
+        store_slug="lotus",
+        store_name="Lotus's",
+        title=title[:220],
+        product_url=_lotus_product_url(product),
+        current_price=current_price,
+        brand=str(brand).strip() if brand else detect_brand(title),
+        size_text=parsed_size.size_text if parsed_size else None,
+        image_url=str(image_url).strip() if image_url else None,
+        original_price=original_price if original_price and original_price != current_price else None,
+        member_price=member_price if member_price and member_price != current_price else None,
+        delivery_fee_status="unknown",
+        availability="in_stock" if stock_status == "IN_STOCK" or (stock_on_hand or 0) > 0 else "out_of_stock" if stock_status == "OUT_OF_STOCK" or stock_on_hand == 0 else "unknown",
+        raw_payload={
+            "source": "lotus_mobile_bff_search",
+            "sku": sku,
+            "price_basis": "per_unit_of_weight" if is_weighted else "item",
+            "stock_status": stock_status or None,
+            "stock_on_hand": stock_on_hand,
+        },
+    )
+
+
 class LotusAdapter(StoreAdapter):
     slug = "lotus"
     name = "Lotus's"
@@ -191,6 +275,35 @@ class LotusAdapter(StoreAdapter):
             _write_disk_cache(products)
             return products
 
+    async def _search_api_products(self, query: str, limit: int) -> list[ProductCandidateRaw]:
+        headers = {
+            "User-Agent": SEARCH_USER_AGENT,
+            "Accept": "application/json, text/plain, */*",
+            "Accept-Language": "th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7",
+            "Origin": "https://www.lotuss.com",
+            "Referer": "https://www.lotuss.com/",
+        }
+        params = {
+            "sort": "relevance:DESC",
+            "limit": max(limit * 6, 18),
+            "page": 1,
+            "seller_id": 3,
+        }
+        async with httpx.AsyncClient(headers=headers, timeout=25.0, verify=False, follow_redirects=True) as client:
+            response = await client.post(LOTUS_API_SEARCH_URL, params=params, json={"keyword": query})
+            response.raise_for_status()
+            payload = response.json()
+
+        data = payload.get("data") if isinstance(payload, dict) else None
+        products = data.get("products") if isinstance(data, dict) else []
+        candidates = [
+            candidate
+            for product in products
+            if isinstance(product, dict)
+            if (candidate := _lotus_api_candidate(product))
+        ]
+        return select_top_candidates(query, candidates, limit=limit)
+
     def _to_raw_candidate(self, product: LotusSitemapProduct) -> ProductCandidateRaw:
         parsed_size = parse_size(product.title)
         return ProductCandidateRaw(
@@ -220,6 +333,13 @@ class LotusAdapter(StoreAdapter):
         limit: int | None = None,
     ) -> list[ProductCandidateRaw]:
         result_limit = limit or 3
+        try:
+            api_rows = await self._search_api_products(query, result_limit)
+            if api_rows:
+                return api_rows
+        except Exception:
+            pass
+
         try:
             live_rows = await scrape_search_page(query, LOTUS_SEARCH_CONFIG, limit=result_limit)
             if live_rows:

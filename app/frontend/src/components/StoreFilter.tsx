@@ -1,6 +1,6 @@
 import type { StoreSlug } from "../lib/types";
 
-const stores: Array<{ slug: StoreSlug; label: string }> = [
+export const storeOptions: Array<{ slug: StoreSlug; label: string }> = [
   { slug: "lotus", label: "Lotus's" },
   { slug: "watsons", label: "Watsons" },
   { slug: "bigc", label: "Big C" },
@@ -8,11 +8,21 @@ const stores: Array<{ slug: StoreSlug; label: string }> = [
   { slug: "konvy", label: "Konvy" }
 ];
 
-export default function StoreFilter({ selected, onChange }: { selected: StoreSlug[]; onChange: (stores: StoreSlug[]) => void }) {
+interface StoreFilterProps {
+  selected: StoreSlug[];
+  onChange: (stores: StoreSlug[]) => void;
+  label: string;
+  note?: string;
+}
+
+export default function StoreFilter({ selected, onChange, label, note }: StoreFilterProps) {
   return (
     <div className="store-filter">
-      <span>ร้านค้า</span>
-      {stores.map((store) => (
+      <div className="store-filter-copy">
+        <span>{label}</span>
+        {note && <small>{note}</small>}
+      </div>
+      {storeOptions.map((store) => (
         <label key={store.slug} className="check-pill">
           <input
             type="checkbox"

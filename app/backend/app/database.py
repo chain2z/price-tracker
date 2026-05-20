@@ -38,6 +38,14 @@ DEFAULT_COLLECTIONS = [
     ("โปรรอซื้อ", "#d97706"),
 ]
 
+STORE_TAG_COLORS = {
+    "lotus": "#00a0b0",
+    "watsons": "#0f766e",
+    "bigc": "#d97706",
+    "tops": "#7c3aed",
+    "konvy": "#dc2626",
+}
+
 
 def _ensure_watchlist_columns() -> None:
     with engine.begin() as connection:
@@ -45,6 +53,16 @@ def _ensure_watchlist_columns() -> None:
         columns = {row["name"] for row in rows}
         if rows and "collection_id" not in columns:
             connection.execute(text("ALTER TABLE watched_products ADD COLUMN collection_id INTEGER"))
+
+
+def _ensure_collection_columns() -> None:
+    with engine.begin() as connection:
+        rows = connection.execute(text("PRAGMA table_info(watchlist_collections)")).mappings().all()
+        columns = {row["name"] for row in rows}
+        if rows and "is_system" not in columns:
+            connection.execute(text("ALTER TABLE watchlist_collections ADD COLUMN is_system BOOLEAN NOT NULL DEFAULT 0"))
+        if rows and "store_slug" not in columns:
+            connection.execute(text("ALTER TABLE watchlist_collections ADD COLUMN store_slug VARCHAR"))
 
 
 def _migrate_legacy_watchlist_tags() -> None:
@@ -65,9 +83,50 @@ def _migrate_legacy_watchlist_tags() -> None:
         )
 
 
+def _ensure_store_tags() -> None:
+    with Session(engine) as session:
+        for name, slug, _base_url in DEFAULT_STORES:
+            collection = session.exec(select(WatchlistCollection).where(WatchlistCollection.store_slug == slug)).first()
+            if not collection:
+                collection = session.exec(select(WatchlistCollection).where(WatchlistCollection.name == name)).first()
+            if collection:
+                collection.name = name
+                collection.color = STORE_TAG_COLORS.get(slug, collection.color)
+                collection.is_system = True
+                collection.store_slug = slug
+                collection.updated_at = utc_now()
+            else:
+                collection = WatchlistCollection(
+                    name=name,
+                    color=STORE_TAG_COLORS.get(slug, "#0f766e"),
+                    is_system=True,
+                    store_slug=slug,
+                    updated_at=utc_now(),
+                )
+            session.add(collection)
+        session.commit()
+
+
+def _apply_store_tags_to_watchlist() -> None:
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                INSERT OR IGNORE INTO watchlist_item_tags (watched_product_id, collection_id, created_at)
+                SELECT watched_products.id, watchlist_collections.id, CURRENT_TIMESTAMP
+                FROM watched_products
+                JOIN watchlist_collections
+                    ON watchlist_collections.store_slug = watched_products.store_slug
+                WHERE watchlist_collections.is_system = 1
+                """
+            )
+        )
+
+
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     _ensure_watchlist_columns()
+    _ensure_collection_columns()
     _migrate_legacy_watchlist_tags()
     with Session(engine) as session:
         for name, slug, base_url in DEFAULT_STORES:
@@ -101,6 +160,8 @@ def init_db() -> None:
             if not existing:
                 session.add(WatchlistCollection(name=name, color=color, updated_at=utc_now()))
         session.commit()
+    _ensure_store_tags()
+    _apply_store_tags_to_watchlist()
 
 
 def get_session() -> Generator[Session, None, None]:

@@ -18,7 +18,7 @@ class Settings(BaseModel):
     max_candidates_per_store: int = 3
     search_cache_ttl_seconds: int = 45 * 60
     per_store_timeout_seconds: float = 60.0
-    max_concurrent_store_searches: int = 1
+    max_concurrent_store_searches: int = 5
 
 
 @lru_cache

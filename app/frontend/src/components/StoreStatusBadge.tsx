@@ -10,12 +10,13 @@ export default function StoreStatusBadge({ status }: { status?: { status: string
           ? "หมดเวลา"
           : status.status === "adapter_blocked"
             ? "ร้านค้าบล็อก"
-        : status.status === "loading"
-          ? "กำลังโหลดข้อมูล"
-          : status.status;
+            : status.status === "loading"
+              ? "กำลังโหลด"
+              : status.status;
 
   return (
-    <span className={`status-badge ${status.status === "success" ? "ok" : "warn"}`} title={status.message ?? undefined}>
+    <span className={`status-badge ${status.status === "success" ? "ok" : status.status === "loading" ? "loading" : "warn"}`} title={status.message ?? undefined}>
+      {status.status === "loading" && <span className="loading-spinner mini" aria-hidden="true" />}
       {label}
     </span>
   );
