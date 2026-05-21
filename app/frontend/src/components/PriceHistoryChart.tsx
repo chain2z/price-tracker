@@ -1,10 +1,10 @@
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { formatBaht } from "../lib/format";
+import { formatBaht, formatDate } from "../lib/format";
 import type { PriceSnapshot } from "../lib/types";
 
 export default function PriceHistoryChart({ data }: { data: PriceSnapshot[] }) {
   const chartData = data.map((item) => ({
-    date: new Date(item.fetchedAt).toLocaleDateString("th-TH"),
+    date: formatDate(item.fetchedAt),
     price: item.price
   }));
 

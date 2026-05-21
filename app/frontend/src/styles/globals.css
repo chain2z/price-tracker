@@ -8,6 +8,164 @@
   background: #f5f7fb;
 }
 
+/* Font-size preference — `zoom` scales the whole UI proportionally, which is
+   the cleanest fit for a layout that hard-codes pixel sizes throughout. */
+html[data-font-size="small"] { zoom: 0.9; }
+html[data-font-size="large"] { zoom: 1.15; }
+
+/* Dark theme — overrides hard-coded light surfaces/text/borders without
+   rewriting every rule. Hover/active states keep the brand teal accents. */
+html[data-theme="dark"] {
+  color: #e2e8f0;
+  background: #0b1220;
+}
+html[data-theme="dark"] body {
+  background: #0b1220;
+}
+html[data-theme="dark"] .bg-app {
+  background: linear-gradient(180deg, #0b1220 0%, #111a2c 100%);
+}
+html[data-theme="dark"] .sidebar,
+html[data-theme="dark"] .product-card,
+html[data-theme="dark"] .watch-card,
+html[data-theme="dark"] .settings-panel,
+html[data-theme="dark"] .chart-panel,
+html[data-theme="dark"] .empty-state,
+html[data-theme="dark"] .table-wrap,
+html[data-theme="dark"] .collection-sidebar,
+html[data-theme="dark"] .dialog {
+  background: #131c2e;
+  border-color: #243046;
+  color: #e2e8f0;
+}
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] .nav-button,
+html[data-theme="dark"] .ghost-button,
+html[data-theme="dark"] .icon-button,
+html[data-theme="dark"] .check-pill,
+html[data-theme="dark"] .check-row,
+html[data-theme="dark"] .collection-row,
+html[data-theme="dark"] .mini-icon-button,
+html[data-theme="dark"] .tag-chip,
+html[data-theme="dark"] .tag-add-button,
+html[data-theme="dark"] .row-actions button,
+html[data-theme="dark"] .item-filter-row button,
+html[data-theme="dark"] .store-column-message,
+html[data-theme="dark"] .store-query-button {
+  background: #1b2438;
+  color: #e2e8f0;
+  border-color: #2f3a52;
+}
+html[data-theme="dark"] th {
+  background: #1b2438;
+  color: #cbd5e1;
+}
+html[data-theme="dark"] th,
+html[data-theme="dark"] td {
+  border-bottom-color: #243046;
+}
+html[data-theme="dark"] .th-sort-button:hover,
+html[data-theme="dark"] .th-sort-active .th-sort-button,
+html[data-theme="dark"] .tag-menu button:hover,
+html[data-theme="dark"] .tag-menu button.active {
+  background: #243046;
+}
+html[data-theme="dark"] .nav-button.active,
+html[data-theme="dark"] .nav-button:hover,
+html[data-theme="dark"] .secondary-button,
+html[data-theme="dark"] .collection-row.active,
+html[data-theme="dark"] .collection-row-wrapper.active .collection-row,
+html[data-theme="dark"] .price-badge.strong {
+  background: #103b35;
+  color: #5eead4;
+  border-color: #115e51;
+}
+html[data-theme="dark"] .price-badge {
+  background: #1b2438;
+  border-color: #2f3a52;
+}
+html[data-theme="dark"] .price-badge span,
+html[data-theme="dark"] .muted,
+html[data-theme="dark"] .brand p,
+html[data-theme="dark"] .page-header p,
+html[data-theme="dark"] .product-meta,
+html[data-theme="dark"] .detail-grid,
+html[data-theme="dark"] .watch-prices span,
+html[data-theme="dark"] .collection-sidebar-header span,
+html[data-theme="dark"] .collection-row b,
+html[data-theme="dark"] .store-filter-copy small,
+html[data-theme="dark"] .add-by-url-store,
+html[data-theme="dark"] .store-column-message,
+html[data-theme="dark"] .tag-menu b,
+html[data-theme="dark"] .tag-menu-empty,
+html[data-theme="dark"] .tag-empty,
+html[data-theme="dark"] .price-was,
+html[data-theme="dark"] label,
+html[data-theme="dark"] .field span,
+html[data-theme="dark"] .field label {
+  color: #94a3b8;
+}
+/* Tailwind's `text-ink` utility hardcodes the light-mode dark text color on
+   AppShell, which then cascades into every page heading / label / input.
+   Force it (and other explicit `#0f172a` text) to light in dark mode. */
+html[data-theme="dark"] .text-ink,
+html[data-theme="dark"] .add-by-url-title {
+  color: #e2e8f0;
+}
+html[data-theme="dark"] .page-header h2,
+html[data-theme="dark"] .section-title h3,
+html[data-theme="dark"] .product-card h3,
+html[data-theme="dark"] .watch-card h3,
+html[data-theme="dark"] .settings-panel h3,
+html[data-theme="dark"] .settings-row-text h4,
+html[data-theme="dark"] .brand h1,
+html[data-theme="dark"] .dialog h3 {
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .th-sort-active {
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .item-filter-row button.active {
+  background: #0f766e;
+  color: #ffffff;
+  border-color: #0f766e;
+}
+html[data-theme="dark"] .product-image,
+html[data-theme="dark"] .add-by-url-preview {
+  background: #1b2438;
+  border-color: #2f3a52;
+}
+html[data-theme="dark"] .skeleton-block {
+  background: linear-gradient(90deg, #1b2438 0%, #243046 50%, #1b2438 100%);
+  background-size: 200% 100%;
+}
+html[data-theme="dark"] .tag-picker {
+  background: #1b2438;
+  border-color: #2f3a52;
+}
+html[data-theme="dark"] .segmented {
+  background: #1b2438;
+}
+html[data-theme="dark"] .segmented .active {
+  background: #243046;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+html[data-theme="dark"] .dialog-error {
+  background: #2a0e10;
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
+html[data-theme="dark"] .dialog-backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+html[data-theme="dark"] .shopee-query-button {
+  background: #2a1607;
+  border-color: #7c2d12;
+  color: #fdba74;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -577,6 +735,26 @@ button:disabled {
 .status-badge.loading {
   color: #2563eb;
   background: #dbeafe;
+}
+
+html[data-theme="dark"] .status-badge.ok {
+  color: #5eead4;
+  background: #103b35;
+}
+
+html[data-theme="dark"] .status-badge.warn {
+  color: #fdba74;
+  background: #3a1d05;
+}
+
+html[data-theme="dark"] .status-badge.loading {
+  color: #93c5fd;
+  background: #0c1d3f;
+}
+
+html[data-theme="dark"] .loading-spinner {
+  border-color: #1e3a8a;
+  border-top-color: #93c5fd;
 }
 
 .loading-spinner {
@@ -1204,6 +1382,23 @@ th {
   font-weight: 500;
 }
 
+.discount-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #fee2e2;
+  color: #b91c1c;
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+html[data-theme="dark"] .discount-tag {
+  background: #4c1416;
+  color: #fca5a5;
+}
+
 .chart-panel {
   padding: 16px;
 }
@@ -1237,6 +1432,138 @@ th {
 .toast-success { background: #0f766e; }
 .toast-error { background: #b91c1c; }
 .toast-info { background: #2563eb; }
+
+.settings-list {
+  display: grid;
+  gap: 14px;
+  max-width: 720px;
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 16px;
+  background: #ffffff;
+  border: 1px solid #d9e2ec;
+  border-radius: 8px;
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.08);
+}
+
+html[data-theme="dark"] .settings-row {
+  background: #131c2e;
+  border-color: #243046;
+}
+
+.settings-row-text {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.settings-row-text h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.settings-row-text p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+html[data-theme="dark"] .settings-row-text p {
+  color: #94a3b8;
+}
+
+.settings-row-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 46px;
+  height: 26px;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+  min-height: auto;
+  padding: 0;
+}
+
+.toggle-switch span {
+  position: absolute;
+  inset: 0;
+  background: #cbd5e1;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: 0.18s ease;
+}
+
+.toggle-switch span::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  background: #ffffff;
+  border-radius: 50%;
+  transition: 0.18s ease;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
+}
+
+.toggle-switch input:checked + span {
+  background: #0f766e;
+}
+
+.toggle-switch input:checked + span::before {
+  transform: translateX(20px);
+}
+
+html[data-theme="dark"] .toggle-switch span {
+  background: #2f3a52;
+}
+
+.settings-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.danger-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  cursor: pointer;
+}
+
+.danger-button:hover {
+  background: #fef2f2;
+}
+
+html[data-theme="dark"] .danger-button {
+  background: #2a0e10;
+  border-color: #7f1d1d;
+  color: #fca5a5;
+}
 
 @media (max-width: 980px) {
   .sidebar {

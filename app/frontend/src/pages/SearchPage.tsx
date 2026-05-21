@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Plus, RotateCcw, Search, ShoppingBag, Trash2 } from "lucide-react";
+import { ExternalLink, Plus, Search, ShoppingBag, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState, type CSSProperties } from "react";
-import { addToWatchlist, clearSearchCache, searchProductsMultiStream } from "../lib/api";
+import { addToWatchlist, searchProductsMultiStream } from "../lib/api";
 import { openExternal } from "../lib/openExternal";
 import type { ProductCandidate, SearchResponse, StoreSlug } from "../lib/types";
 import ProductCard from "../components/ProductCard";
@@ -86,12 +86,12 @@ export default function SearchPage() {
   const [activeItemId, setActiveItemId] = useState<"all" | string>("all");
   const [searchStores, setSearchStores] = useState<StoreSlug[]>(allStoreSlugs);
   const [displayStores, setDisplayStores] = useState<StoreSlug[]>(allStoreSlugs);
-  const [topK, setTopK] = useState(3);
+  const { viewMode, setViewMode, showToast, defaultTopK } = useUiStore();
+  const [topK, setTopK] = useState(defaultTopK);
   const [cardSortMode, setCardSortMode] = useState<CardSortMode>("recommended");
   const [resultsByItem, setResultsByItem] = useState<Record<string, SearchResponse>>({});
   const [selectedCandidate, setSelectedCandidate] = useState<ProductCandidate | null>(null);
   const searchAbortRef = useRef<AbortController | null>(null);
-  const { viewMode, setViewMode, showToast } = useUiStore();
 
   const addSearchItem = () => {
     setSearchItems((items) => [...items, { id: newItemId(), query: "" }]);
@@ -180,12 +180,6 @@ export default function SearchPage() {
       if (error instanceof DOMException && error.name === "AbortError") return;
       showToast("ค้นหาไม่สำเร็จ กรุณาตรวจสอบว่า backend เปิดอยู่", "error");
     }
-  });
-
-  const clearCacheMutation = useMutation({
-    mutationFn: clearSearchCache,
-    onSuccess: (payload) => showToast(`ล้างแคชแล้ว ${payload.cleared} รายการ`, "success"),
-    onError: () => showToast("ล้างแคชค้นหาไม่สำเร็จ", "error")
   });
 
   const addMutation = useMutation({
@@ -312,10 +306,6 @@ export default function SearchPage() {
           <button className="primary-button" type="button" onClick={() => searchMutation.mutate()} disabled={searchMutation.isPending}>
             <Search size={18} />
             {searchMutation.isPending ? "กำลังค้นหา" : "ค้นหา"}
-          </button>
-          <button className="secondary-button" type="button" onClick={() => clearCacheMutation.mutate()} disabled={clearCacheMutation.isPending} title="ล้างแคชค้นหา">
-            <RotateCcw size={18} />
-            {clearCacheMutation.isPending ? "กำลังล้าง" : "ล้างแคช"}
           </button>
         </div>
         <div className="multi-search-list">

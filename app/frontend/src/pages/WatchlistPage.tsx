@@ -11,7 +11,7 @@ import {
   updateWatchlistCollection,
   updateWatchlistItem
 } from "../lib/api";
-import { availabilityLabel, formatBaht, formatDateTime } from "../lib/format";
+import { availabilityLabel, discountPercent, formatBaht, formatDateTime } from "../lib/format";
 import { openExternal } from "../lib/openExternal";
 import AddByUrlDialog from "../components/AddByUrlDialog";
 import OpenPagesButton from "../components/OpenPagesButton";
@@ -325,6 +325,10 @@ export default function WatchlistPage() {
                       {item.latestOriginalPrice != null && item.latestPrice != null && item.latestOriginalPrice > item.latestPrice && (
                         <span className="price-was">{formatBaht(item.latestOriginalPrice)}</span>
                       )}
+                      {(() => {
+                        const discount = discountPercent(item.latestPrice, item.latestOriginalPrice);
+                        return discount != null ? <span className="discount-tag">-{discount}%</span> : null;
+                      })()}
                     </b>
                   </div>
                   <div>

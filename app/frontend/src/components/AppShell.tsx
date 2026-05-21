@@ -1,11 +1,12 @@
-import { BarChart3, ListChecks, Search } from "lucide-react";
+import { BarChart3, ListChecks, Search, Settings } from "lucide-react";
 import { ReactNode } from "react";
 import { useUiStore } from "../stores/uiStore";
 
 const nav = [
   { id: "search", label: "ค้นหาสินค้า", icon: Search },
   { id: "watchlist", label: "รายการติดตามราคา", icon: ListChecks },
-  { id: "history", label: "ประวัติราคา", icon: BarChart3 }
+  { id: "history", label: "ประวัติราคา", icon: BarChart3 },
+  { id: "settings", label: "ตั้งค่า", icon: Settings }
 ] as const;
 
 export default function AppShell({ children }: { children: ReactNode }) {

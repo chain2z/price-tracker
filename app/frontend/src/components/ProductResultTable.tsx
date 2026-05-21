@@ -1,6 +1,6 @@
 import { BookmarkPlus, ChevronDown, ChevronsUpDown, ChevronUp, ExternalLink } from "lucide-react";
 import { useMemo, useState } from "react";
-import { availabilityLabel, deliveryLabel, formatBaht } from "../lib/format";
+import { availabilityLabel, deliveryLabel, discountPercent, formatBaht } from "../lib/format";
 import { openExternal } from "../lib/openExternal";
 import type { ProductCandidate } from "../lib/types";
 import ProductRowSkeleton from "./ProductRowSkeleton";
@@ -133,6 +133,10 @@ export default function ProductResultTable({
                 {candidate.originalPrice != null && candidate.originalPrice > candidate.currentPrice && (
                   <span className="price-was">{formatBaht(candidate.originalPrice)}</span>
                 )}
+                {(() => {
+                  const discount = discountPercent(candidate.currentPrice, candidate.originalPrice);
+                  return discount != null ? <span className="discount-tag">-{discount}%</span> : null;
+                })()}
               </td>
               <td className="td-right">{formatBaht(promoMemberPrice(candidate))}</td>
               <td className="td-right">{deliveryLabel(candidate.deliveryFee, candidate.deliveryFeeStatus)}</td>
