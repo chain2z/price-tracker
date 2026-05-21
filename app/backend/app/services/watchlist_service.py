@@ -191,6 +191,13 @@ def add_to_watchlist(
     candidate = session.get(ProductCandidate, candidate_id)
     if not candidate:
         raise ValueError("ไม่พบสินค้าที่เลือก")
+    # Treat the product URL as the dedupe key: a user who re-adds something
+    # they already follow gets the existing row back instead of a duplicate.
+    existing = session.exec(
+        select(WatchedProduct).where(WatchedProduct.product_url == candidate.product_url)
+    ).first()
+    if existing:
+        return existing
     clean_tag_ids = _clean_tag_ids(tag_ids)
     if collection_id is not None and collection_id not in clean_tag_ids:
         clean_tag_ids.insert(0, collection_id)
@@ -542,6 +549,13 @@ async def add_watched_product_by_url(
     collection_id: int | None = None,
     tag_ids: list[int] | None = None,
 ) -> WatchedProduct:
+    # Short-circuit before the live preview fetch: re-adding an already-followed
+    # URL just returns the existing row.
+    existing = session.exec(
+        select(WatchedProduct).where(WatchedProduct.product_url == product_url)
+    ).first()
+    if existing:
+        return existing
     preview = await preview_product_by_url(session, product_url)
     candidate = ProductCandidate(
         search_session_id=0,

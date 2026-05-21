@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import platform
 import re
-import shlex
 import subprocess
 import time
 from typing import Iterable

@@ -947,6 +947,23 @@ th {
   scrollbar-gutter: stable;
 }
 
+.store-tag-list {
+  display: grid;
+  gap: 4px;
+  padding: 6px 0;
+  border-top: 1px solid #e2e8f0;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.store-tag-list-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 0 4px 2px;
+}
+
 .collection-row-wrapper {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 32px 32px;

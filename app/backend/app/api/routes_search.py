@@ -25,7 +25,7 @@ async def search(request: SearchRequest, session: Session = Depends(get_session)
 async def search_stream(request: SearchRequest, session: Session = Depends(get_session)) -> StreamingResponse:
     query = unquote(request.query)
     if not query.strip():
-        raise HTTPException(status_code=400, detail="à¸à¸£à¸¸à¸“à¸²à¸à¸£à¸­à¸à¸„à¸³à¸„à¹‰à¸™à¸«à¸²")
+        raise HTTPException(status_code=400, detail="กรุณากรอกคำค้นหา")
 
     async def lines():
         async for event in stream_search_products(session, query, None, request.stores, top_k=request.topK, storage_query=request.query):

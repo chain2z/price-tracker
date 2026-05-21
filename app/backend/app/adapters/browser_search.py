@@ -314,6 +314,22 @@ def raw_json_item_to_candidate(config: SearchPageConfig, obj: dict[str, Any], so
         elif re.match(r"^\d{4,}$", code):
             product_url = f"https://www.watsons.co.th/th/p/BP_{code}"
 
+    # Watsons product URLs must look like https://www.watsons.co.th/{locale}/.../p/BP_{code}.
+    # Anything else (brand/category sub-objects picked up by the recursive
+    # JSON walker, or path-relative URLs that lost the /th/ prefix when the
+    # abs-url helper resolved them against the search URL) leads to a 404.
+    # Rebuild from the code if available, otherwise drop the row.
+    if config.store_slug == "watsons":
+        is_product_path = bool(product_url) and "/p/BP_" in product_url
+        has_locale = bool(product_url) and ("/th/" in product_url or "/en/" in product_url)
+        if not (is_product_path and has_locale):
+            if code and code.startswith("BP_"):
+                product_url = f"https://www.watsons.co.th/th/p/{code}"
+            elif code and re.match(r"^\d{4,}$", code):
+                product_url = f"https://www.watsons.co.th/th/p/BP_{code}"
+            else:
+                return None
+
     image_url = _image_from_json(obj, search_url)
     current_price, original_price = _resolve_current_and_original_price(obj)
 

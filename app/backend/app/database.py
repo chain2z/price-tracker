@@ -111,6 +111,59 @@ def _apply_store_tags_to_watchlist() -> None:
         )
 
 
+def _dedupe_watchlist_by_url() -> None:
+    """One-shot merge of WatchedProduct rows that share a product_url.
+    Keeps the oldest row, reassigns snapshots and tag-links from the others,
+    then deletes the duplicates. New duplicates are prevented at the service
+    layer in add_to_watchlist / add_watched_product_by_url."""
+    with engine.begin() as connection:
+        duplicate_groups = connection.execute(
+            text(
+                """
+                SELECT product_url
+                FROM watched_products
+                GROUP BY product_url
+                HAVING COUNT(*) > 1
+                """
+            )
+        ).all()
+        for (product_url,) in duplicate_groups:
+            rows = connection.execute(
+                text(
+                    "SELECT id FROM watched_products WHERE product_url = :url "
+                    "ORDER BY created_at ASC, id ASC"
+                ),
+                {"url": product_url},
+            ).all()
+            ids = [row[0] for row in rows]
+            survivor_id, duplicate_ids = ids[0], ids[1:]
+            placeholders = ",".join(str(i) for i in duplicate_ids)
+            connection.execute(
+                text(
+                    f"UPDATE price_snapshots SET watched_product_id = :survivor "
+                    f"WHERE watched_product_id IN ({placeholders})"
+                ),
+                {"survivor": survivor_id},
+            )
+            # Reassign tag links, then drop any duplicates that now collide
+            # with existing links on the survivor.
+            connection.execute(
+                text(
+                    f"UPDATE OR IGNORE watchlist_item_tags SET watched_product_id = :survivor "
+                    f"WHERE watched_product_id IN ({placeholders})"
+                ),
+                {"survivor": survivor_id},
+            )
+            connection.execute(
+                text(
+                    f"DELETE FROM watchlist_item_tags WHERE watched_product_id IN ({placeholders})"
+                )
+            )
+            connection.execute(
+                text(f"DELETE FROM watched_products WHERE id IN ({placeholders})")
+            )
+
+
 def init_db() -> None:
     SQLModel.metadata.create_all(engine)
     _ensure_watchlist_columns()
@@ -135,6 +188,7 @@ def init_db() -> None:
                 session.add(WatchlistCollection(name=name, color=color, updated_at=utc_now()))
         session.commit()
     _ensure_store_tags()
+    _dedupe_watchlist_by_url()
     _apply_store_tags_to_watchlist()
 
 

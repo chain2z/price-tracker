@@ -45,11 +45,17 @@ export default function WatchlistPage() {
   const hasUserTag = (item: { tagIds?: number[]; collectionId?: number | null }) =>
     getItemTagIds(item).some((tagId) => collectionById.get(tagId)?.isSystem === false);
   const ungroupedCount = items.filter((item) => !hasUserTag(item)).length;
+  const storeCollections = useMemo(
+    () => collections.filter((collection) => collection.isSystem && collection.storeSlug),
+    [collections]
+  );
+  const storeCollectionIds = useMemo(() => new Set(storeCollections.map((collection) => collection.id)), [storeCollections]);
   const visibleCollections = useMemo(() => {
+    const userCollections = collections.filter((collection) => !storeCollectionIds.has(collection.id));
     const query = tagSearchQuery.trim().toLowerCase();
-    if (!query) return collections;
-    return collections.filter((collection) => collection.name.toLowerCase().includes(query));
-  }, [collections, tagSearchQuery]);
+    if (!query) return userCollections;
+    return userCollections.filter((collection) => collection.name.toLowerCase().includes(query));
+  }, [collections, storeCollectionIds, tagSearchQuery]);
 
   const filteredItems = useMemo(() => {
     const tagFilteredItems = showUntaggedOnly ? items.filter((item) => !hasUserTag(item)) : selectedTagIds.length === 0 ? items : items.filter((item) => {
@@ -76,6 +82,17 @@ export default function WatchlistPage() {
   const toggleSelectedTag = (tagId: number) => {
     setShowUntaggedOnly(false);
     setSelectedTagIds((current) => current.includes(tagId) ? current.filter((id) => id !== tagId) : [...current, tagId]);
+  };
+
+  const toggleSelectedStoreTag = (tagId: number) => {
+    setShowUntaggedOnly(false);
+    setSelectedTagIds((current) => {
+      const withoutStores = current.filter((id) => !storeCollectionIds.has(id));
+      // Single-select: clicking the active store deselects; otherwise replace
+      // any other store filter while keeping user-tag selections intact.
+      if (current.includes(tagId)) return withoutStores;
+      return [...withoutStores, tagId];
+    });
   };
 
   const canApplyTagToItem = (collection: WatchlistCollection, itemStoreSlug: string) => !collection.storeSlug || collection.storeSlug === itemStoreSlug;
@@ -202,6 +219,24 @@ export default function WatchlistPage() {
               <span>ไม่มีแท็ก</span>
               <b>{ungroupedCount}</b>
             </button>
+
+            {storeCollections.length > 0 && (
+              <div className="store-tag-list">
+                <div className="store-tag-list-label">ร้านค้า</div>
+                {storeCollections.map((collection) => (
+                  <button
+                    key={collection.id}
+                    type="button"
+                    className={`collection-row ${selectedTagIds.includes(collection.id) ? "active" : ""}`}
+                    onClick={() => toggleSelectedStoreTag(collection.id)}
+                  >
+                    <i style={{ background: collection.color }} />
+                    <span>{collection.name}</span>
+                    <b>{collection.itemCount}</b>
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="collection-list">
               {visibleCollections.map((collection) => (
