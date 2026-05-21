@@ -32,7 +32,10 @@ export default function WatchlistPage() {
   const [openTagMenuFor, setOpenTagMenuFor] = useState<number | null>(null);
   const [editingCollection, setEditingCollection] = useState<{ id: number; name: string; color: string } | null>(null);
   const [addByUrlOpen, setAddByUrlOpen] = useState(false);
-  const watchlist = useQuery({ queryKey: ["watchlist"], queryFn: getWatchlist });
+  // refetchInterval keeps the card in sync with backend-side background
+  // refreshes (e.g., the one-shot Watsons stale-snapshot rerun that fires
+  // after a deploy). 12s is a balance between responsiveness and DB load.
+  const watchlist = useQuery({ queryKey: ["watchlist"], queryFn: getWatchlist, refetchInterval: 12_000 });
   const collectionsQuery = useQuery({ queryKey: ["watchlist-collections"], queryFn: getWatchlistCollections });
 
   const collections = collectionsQuery.data ?? [];
@@ -282,7 +285,12 @@ export default function WatchlistPage() {
                 <div className="watch-prices">
                   <div>
                     <span>ราคาล่าสุด</span>
-                    <b>{formatBaht(item.latestPrice)}</b>
+                    <b>
+                      {formatBaht(item.latestPrice)}
+                      {item.latestOriginalPrice != null && item.latestPrice != null && item.latestOriginalPrice > item.latestPrice && (
+                        <span className="price-was">{formatBaht(item.latestOriginalPrice)}</span>
+                      )}
+                    </b>
                   </div>
                   <div>
                     <span>ราคาเป้าหมาย</span>

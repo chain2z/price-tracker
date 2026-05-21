@@ -81,6 +81,7 @@ export interface WatchlistItem {
   notifyWhenBelowTarget: boolean;
   isActive: boolean;
   latestPrice?: number | null;
+  latestOriginalPrice?: number | null;
   latestAvailability?: string | null;
   latestFetchedAt?: string | null;
   belowTarget: boolean;
@@ -135,24 +136,3 @@ export interface RefreshResponse {
   notifications: NotificationMessage[];
 }
 
-export interface AppSettings {
-  refreshIntervalHours: string;
-  defaultViewMode: ViewMode | string;
-  maxCandidatesPerStore: string;
-  searchCacheTtlMinutes: string;
-  useApproximateLocation: string;
-  province: string;
-  postalCode: string;
-  locationNote: string;
-  enabledStores: string;
-}
-
-export interface StoreInfo {
-  id: number;
-  name: string;
-  slug: StoreSlug;
-  baseUrl: string;
-  enabled: boolean;
-  adapterStatus: string;
-  lastCheckedAt?: string | null;
-}

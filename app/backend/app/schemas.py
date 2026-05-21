@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Literal, Optional
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 
 DeliveryFeeStatus = Literal["available", "unknown", "not_supported"]
@@ -137,6 +137,7 @@ class WatchlistItemOut(BaseModel):
     notifyWhenBelowTarget: bool
     isActive: bool
     latestPrice: Optional[float] = None
+    latestOriginalPrice: Optional[float] = None
     latestAvailability: Optional[str] = None
     latestFetchedAt: Optional[datetime] = None
     belowTarget: bool = False
@@ -172,29 +173,3 @@ class RefreshResponse(BaseModel):
     notifications: list[NotificationOut]
 
 
-class SettingsOut(BaseModel):
-    model_config = ConfigDict(extra="allow")
-
-    refreshIntervalHours: str = "6"
-    defaultViewMode: str = "card"
-    maxCandidatesPerStore: str = "3"
-    searchCacheTtlMinutes: str = "45"
-    useApproximateLocation: str = "false"
-    province: str = ""
-    postalCode: str = ""
-    locationNote: str = ""
-    enabledStores: str = "lotus,watsons,bigc,tops,konvy"
-
-
-class UpdateSettingsRequest(BaseModel):
-    settings: dict[str, str]
-
-
-class StoreOut(BaseModel):
-    id: int
-    name: str
-    slug: str
-    baseUrl: str
-    enabled: bool
-    adapterStatus: str
-    lastCheckedAt: Optional[datetime] = None

@@ -198,7 +198,12 @@ def _abs_url(value: str, base_url: str) -> str:
 
 def _price_value(value: Any) -> float | None:
     if isinstance(value, dict):
-        for key in ["formattedValue", "value", "price", "sellingPrice", "actualPrice", "discountedPrice", "wasPrice"]:
+        # value/formattedValue come first because SAP Hybris price dicts wrap
+        # the actual amount in those keys; the remaining keys are a defensive
+        # fallback for less-structured payloads. wasPrice is intentionally
+        # absent so a price dict that nests an unrelated wasPrice doesn't leak
+        # the original price back as the current price.
+        for key in ["value", "formattedValue", "price", "sellingPrice", "actualPrice"]:
             price = _price_value(value.get(key))
             if price is not None:
                 return price
@@ -212,6 +217,55 @@ def _first_price(obj: dict[str, Any], keys: list[str]) -> float | None:
         if price is not None:
             return price
     return None
+
+
+# Hybris stores (Watsons) keep the list/base price on `price` and surface the
+# post-promotion price on a separate field. Watsons additionally adds an
+# `elab*` family of fields: `elabMarkDownPrice` is the sale price for the
+# selected variant, `elabPrice` / `elabOldPrice` are the list/strikethrough.
+_SALE_PRICE_KEYS = [
+    "bundlePrice",
+    "discountedPrice",
+    "promotionPrice",
+    "promotionPriceValue",
+    "memberPrice",
+    "clubPrice",
+    "elabMarkDownPrice",
+]
+_LIST_PRICE_KEYS = ["price", "sellingPrice", "actualPrice", "currentPrice"]
+_ORIGINAL_PRICE_KEYS = [
+    "wasPrice",
+    "originalPrice",
+    "strikePrice",
+    "listPrice",
+    "basePrice",
+    "elabOldPrice",
+    "elabPrice",
+]
+
+
+def _resolve_current_and_original_price(obj: dict[str, Any]) -> tuple[float, float | None]:
+    list_price = _first_price(obj, _LIST_PRICE_KEYS)
+    sale_price = _first_price(obj, _SALE_PRICE_KEYS)
+    was_price = _first_price(obj, _ORIGINAL_PRICE_KEYS)
+
+    # Pick the actual selling price (lowest available among list and any
+    # promo-style fields). Anything strictly higher becomes the original.
+    candidates = [price for price in (list_price, sale_price) if price and price > 0]
+    if not candidates:
+        return 0.0, was_price if was_price and was_price > 0 else None
+
+    current_price = min(candidates)
+    original_candidate: float | None = None
+    if sale_price and list_price and list_price > sale_price:
+        original_candidate = list_price
+    if was_price and was_price > current_price:
+        if not original_candidate or was_price > original_candidate:
+            original_candidate = was_price
+
+    if original_candidate and original_candidate <= current_price:
+        original_candidate = None
+    return current_price, original_candidate
 
 
 def _watsons_product_code(value: str) -> str | None:
@@ -261,8 +315,7 @@ def raw_json_item_to_candidate(config: SearchPageConfig, obj: dict[str, Any], so
             product_url = f"https://www.watsons.co.th/th/p/BP_{code}"
 
     image_url = _image_from_json(obj, search_url)
-    current_price = _first_price(obj, ["price", "sellingPrice", "actualPrice", "discountedPrice", "currentPrice"]) or 0.0
-    original_price = _first_price(obj, ["originalPrice", "wasPrice", "strikePrice", "listPrice", "basePrice"])
+    current_price, original_price = _resolve_current_and_original_price(obj)
 
     brand_value = obj.get("brand")
     brand = _clean_text(brand_value.get("name") or brand_value.get("code")) if isinstance(brand_value, dict) else _clean_text(brand_value)

@@ -380,18 +380,24 @@ button:disabled {
 
 .store-column-header {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
   min-width: 0;
 }
 
 .store-column-actions {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+
+.store-column-actions .store-query-button {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
 }
 
 .store-query-button {
@@ -592,6 +598,95 @@ button:disabled {
   to {
     transform: rotate(360deg);
   }
+}
+
+@keyframes skeleton-shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+.skeleton-block {
+  background: linear-gradient(90deg, #eef2f7 0%, #f8fafc 50%, #eef2f7 100%);
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+  border-radius: 6px;
+}
+
+.skeleton-card .skeleton-image {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  border-radius: 0;
+}
+
+.skeleton-card .product-body {
+  gap: 8px;
+}
+
+.skeleton-line {
+  height: 12px;
+}
+
+.skeleton-line-store {
+  width: 80px;
+  height: 22px;
+  border-radius: 7px;
+  margin-bottom: 6px;
+}
+
+.skeleton-line-title {
+  height: 16px;
+  width: 100%;
+}
+
+.skeleton-line-title.short {
+  width: 65%;
+}
+
+.skeleton-line-muted {
+  width: 50%;
+  height: 11px;
+  margin-bottom: 4px;
+}
+
+.skeleton-price {
+  height: 36px;
+  width: 60%;
+  margin: 4px 0 10px;
+}
+
+.skeleton-detail-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin-bottom: 10px;
+}
+
+.skeleton-detail-grid .skeleton-line {
+  height: 10px;
+}
+
+.skeleton-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.skeleton-button {
+  height: 30px;
+  flex: 1;
+  border-radius: 7px;
+}
+
+.skeleton-button.short {
+  flex: 0 0 36px;
+}
+
+.skeleton-line-cell {
+  height: 14px;
+  width: 80%;
+}
+
+.skeleton-row td {
+  vertical-align: middle;
 }
 
 .table-wrap {
@@ -846,6 +941,10 @@ th {
 .collection-list {
   display: grid;
   gap: 6px;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding-right: 4px;
+  scrollbar-gutter: stable;
 }
 
 .collection-row-wrapper {
@@ -1077,6 +1176,15 @@ th {
   display: block;
   color: #64748b;
   font-size: 12px;
+}
+
+.price-was {
+  display: inline;
+  margin-left: 6px;
+  color: #94a3b8;
+  text-decoration: line-through;
+  font-size: 13px;
+  font-weight: 500;
 }
 
 .chart-panel {

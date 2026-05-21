@@ -1,5 +1,7 @@
 import asyncio
 import json
+import threading
+from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from sqlalchemy import func
@@ -20,6 +22,17 @@ from app.schemas import (
 from app.services.location_service import get_location_context
 from app.services.notification_service import check_price_below_target
 from app.utils.time import utc_now
+
+
+# Snapshots saved before this moment used the pre-fix Watsons price extractor,
+# which returned the list price (`price.value`) instead of the post-promotion
+# price held in `discountedPrice` / `bundlePrice`. After deployment, any older
+# Watsons snapshot is treated as stale and re-fetched in the background the
+# next time the watchlist is listed.
+WATSONS_PROMO_FIX_AT = datetime(2026, 5, 20, 0, 0, tzinfo=timezone.utc)
+
+_stale_refresh_lock = threading.Lock()
+_stale_refresh_started = False
 
 
 STORE_HOST_HINTS: dict[str, tuple[str, ...]] = {
@@ -114,6 +127,7 @@ def watchlist_out(session: Session, item: WatchedProduct) -> WatchlistItemOut:
         notifyWhenBelowTarget=item.notify_when_below_target,
         isActive=item.is_active,
         latestPrice=latest_price,
+        latestOriginalPrice=latest.original_price if latest else None,
         latestAvailability=latest.availability if latest else None,
         latestFetchedAt=latest.fetched_at if latest else None,
         belowTarget=below,
@@ -222,7 +236,79 @@ def add_to_watchlist(
 
 def list_watchlist(session: Session) -> list[WatchlistItemOut]:
     rows = session.exec(select(WatchedProduct).order_by(desc(WatchedProduct.created_at))).all()
-    return [watchlist_out(session, row) for row in rows]
+    out = [watchlist_out(session, row) for row in rows]
+    _maybe_kick_stale_watsons_refresh(session, rows)
+    return out
+
+
+def _maybe_kick_stale_watsons_refresh(session: Session, rows: list[WatchedProduct]) -> None:
+    """Trigger a one-shot background refresh of Watsons items whose last
+    snapshot was saved before the post-promotion price fix landed."""
+    global _stale_refresh_started
+    with _stale_refresh_lock:
+        if _stale_refresh_started:
+            return
+        stale_ids: list[int] = []
+        for item in rows:
+            if item.store_slug != "watsons" or not item.is_active or item.id is None:
+                continue
+            latest = _latest_snapshot(session, item.id)
+            if latest is None:
+                stale_ids.append(item.id)
+                continue
+            fetched_at = latest.fetched_at
+            if fetched_at.tzinfo is None:
+                fetched_at = fetched_at.replace(tzinfo=timezone.utc)
+            if fetched_at < WATSONS_PROMO_FIX_AT:
+                stale_ids.append(item.id)
+        if not stale_ids:
+            return
+        _stale_refresh_started = True
+
+    threading.Thread(
+        target=lambda: asyncio.run(_refresh_items_in_background(stale_ids)),
+        name="watsons-stale-refresh",
+        daemon=True,
+    ).start()
+
+
+async def _refresh_items_in_background(watched_ids: list[int]) -> None:
+    from app.database import engine
+
+    adapters = get_adapters()
+    timeout_seconds = get_settings().per_store_timeout_seconds
+    with Session(engine) as session:
+        location = get_location_context(session)
+        items = [
+            item
+            for watched_id in watched_ids
+            if (item := session.get(WatchedProduct, watched_id)) and item.is_active
+        ]
+        schedulable = [(item, adapter) for item in items if (adapter := adapters.get(item.store_slug))]
+        if not schedulable:
+            return
+        raw_results = await asyncio.gather(
+            *(_fetch_one_for_refresh(adapter, item.product_url, location, timeout_seconds) for item, adapter in schedulable),
+            return_exceptions=False,
+        )
+        for (item, _adapter), raw in zip(schedulable, raw_results):
+            if not raw or raw.current_price <= 0:
+                continue
+            snapshot = PriceSnapshot(
+                watched_product_id=item.id or 0,
+                store_slug=item.store_slug,
+                product_url=item.product_url,
+                price=raw.current_price,
+                original_price=raw.original_price,
+                promotion_price=raw.promotion_price,
+                member_price=raw.member_price,
+                delivery_fee=raw.delivery_fee,
+                availability=raw.availability,
+                discount_text=raw.discount_text,
+                fetched_at=raw.fetched_at,
+            )
+            session.add(snapshot)
+            session.commit()
 
 
 def collection_out(session: Session, collection: WatchlistCollection) -> WatchlistCollectionOut:

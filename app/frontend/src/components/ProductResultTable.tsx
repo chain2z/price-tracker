@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { availabilityLabel, deliveryLabel, formatBaht } from "../lib/format";
 import { openExternal } from "../lib/openExternal";
 import type { ProductCandidate } from "../lib/types";
+import ProductRowSkeleton from "./ProductRowSkeleton";
 
 type SortKey =
   | "storeName"
@@ -55,10 +56,12 @@ function compareValues(a: number | string | null, b: number | string | null, dir
 
 export default function ProductResultTable({
   candidates,
-  onWatch
+  onWatch,
+  skeletonRows = 0
 }: {
   candidates: ProductCandidate[];
   onWatch: (candidate: ProductCandidate) => void;
+  skeletonRows?: number;
 }) {
   const [sortKey, setSortKey] = useState<SortKey | null>(null);
   const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
@@ -125,7 +128,12 @@ export default function ProductResultTable({
             <tr key={`${candidate.storeSlug}-${candidate.id}`}>
               <td>{candidate.storeName}</td>
               <td>{candidate.title}</td>
-              <td className="td-right">{formatBaht(candidate.currentPrice)}</td>
+              <td className="td-right">
+                {formatBaht(candidate.currentPrice)}
+                {candidate.originalPrice != null && candidate.originalPrice > candidate.currentPrice && (
+                  <span className="price-was">{formatBaht(candidate.originalPrice)}</span>
+                )}
+              </td>
               <td className="td-right">{formatBaht(promoMemberPrice(candidate))}</td>
               <td className="td-right">{deliveryLabel(candidate.deliveryFee, candidate.deliveryFeeStatus)}</td>
               <td>{availabilityLabel(candidate.availability)}</td>
@@ -141,6 +149,9 @@ export default function ProductResultTable({
                 </div>
               </td>
             </tr>
+          ))}
+          {Array.from({ length: skeletonRows }).map((_, index) => (
+            <ProductRowSkeleton key={`skeleton-${index}`} />
           ))}
         </tbody>
       </table>

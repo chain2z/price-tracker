@@ -5,6 +5,7 @@ import { addToWatchlist, clearSearchCache, searchProductsMultiStream } from "../
 import { openExternal } from "../lib/openExternal";
 import type { ProductCandidate, SearchResponse, StoreSlug } from "../lib/types";
 import ProductCard from "../components/ProductCard";
+import ProductCardSkeleton from "../components/ProductCardSkeleton";
 import ProductResultTable from "../components/ProductResultTable";
 import StoreFilter, { storeOptions } from "../components/StoreFilter";
 import StoreStatusBadge from "../components/StoreStatusBadge";
@@ -56,8 +57,10 @@ function cardPrice(candidate: ProductCandidate) {
 }
 
 function cardDiscount(candidate: ProductCandidate) {
-  if (!candidate.originalPrice || candidate.originalPrice <= candidate.currentPrice) return 0;
-  return candidate.originalPrice - candidate.currentPrice;
+  const original = candidate.originalPrice;
+  const current = candidate.currentPrice;
+  if (!original || !current || current <= 0 || original <= current) return 0;
+  return (original - current) / original;
 }
 
 function sortStoreCandidates(candidates: ProductCandidate[], sortMode: CardSortMode) {
@@ -106,11 +109,11 @@ export default function SearchPage() {
     mutationFn: async () => {
       const items = searchItems.map((item) => ({ ...item, query: item.query.trim() })).filter((item) => item.query);
       if (items.length === 0) {
-        showToast("Choose at least one item to search", "error");
+        showToast("กรุณาเลือกอย่างน้อย 1 รายการ", "error");
         return {};
       }
       if (searchStores.length === 0) {
-        showToast("Choose at least one website to search", "error");
+        showToast("กรุณาเลือกอย่างน้อย 1 ร้านค้า", "error");
         return {};
       }
 
@@ -181,8 +184,8 @@ export default function SearchPage() {
 
   const clearCacheMutation = useMutation({
     mutationFn: clearSearchCache,
-    onSuccess: (payload) => showToast(`Cleared ${payload.cleared} cached search${payload.cleared === 1 ? "" : "es"}`, "success"),
-    onError: () => showToast("Could not clear search cache", "error")
+    onSuccess: (payload) => showToast(`ล้างแคชแล้ว ${payload.cleared} รายการ`, "success"),
+    onError: () => showToast("ล้างแคชค้นหาไม่สำเร็จ", "error")
   });
 
   const addMutation = useMutation({
@@ -219,13 +222,13 @@ export default function SearchPage() {
       else if (statuses.length > 0 && statuses.every((status) => status.status === "no_products_found")) {
         storeStatuses[slug] = statuses[0];
       } else {
-        storeStatuses[slug] = statuses.find((status) => status.status !== "success") ?? { status: "not_searched", message: "Not searched" };
+        storeStatuses[slug] = statuses.find((status) => status.status !== "success") ?? { status: "not_searched", message: "ยังไม่ได้ค้นหา" };
       }
     }
 
     return {
       sessionId: 0,
-      query: "All searched items",
+      query: "รายการค้นหาทั้งหมด",
       resultsByStore,
       storeStatuses,
       storeSearchUrls: {}
@@ -270,8 +273,8 @@ export default function SearchPage() {
   const storeLabel = (slug: StoreSlug) => slug === "lotus" ? "Lotus's" : slug === "watsons" ? "Watsons" : slug === "bigc" ? "Big C" : slug === "tops" ? "Tops" : "Konvy";
   const storeEmptyMessage = (slug: StoreSlug) => {
     const status = result?.storeStatuses[slug];
-    if (!status) return "This website was not searched in this run.";
-    if (status.status === "loading") return "Loading products from this website.";
+    if (!status) return "ร้านนี้ไม่ได้ถูกค้นหาในรอบนี้";
+    if (status.status === "loading") return "กำลังโหลดสินค้าจากร้านนี้";
     if (status.status === "no_products_found") return status.message ?? "ไม่พบสินค้าที่ตรงกับคำค้นหาในร้านนี้";
     if (status.status === "adapter_blocked") return status.message ?? "ร้านค้าปฏิเสธหรือบล็อกการค้นหา";
     if (status.status === "timeout") return status.message ?? "ร้านค้านี้ตอบช้าเกินเวลาที่กำหนด";
@@ -304,15 +307,15 @@ export default function SearchPage() {
           </div>
           <button className="secondary-button" type="button" onClick={addSearchItem}>
             <Plus size={18} />
-            Add item
+            เพิ่มรายการ
           </button>
           <button className="primary-button" type="button" onClick={() => searchMutation.mutate()} disabled={searchMutation.isPending}>
             <Search size={18} />
             {searchMutation.isPending ? "กำลังค้นหา" : "ค้นหา"}
           </button>
-          <button className="secondary-button" type="button" onClick={() => clearCacheMutation.mutate()} disabled={clearCacheMutation.isPending} title="Clear search cache">
+          <button className="secondary-button" type="button" onClick={() => clearCacheMutation.mutate()} disabled={clearCacheMutation.isPending} title="ล้างแคชค้นหา">
             <RotateCcw size={18} />
-            {clearCacheMutation.isPending ? "Clearing" : "Clear cache"}
+            {clearCacheMutation.isPending ? "กำลังล้าง" : "ล้างแคช"}
           </button>
         </div>
         <div className="multi-search-list">
@@ -330,7 +333,7 @@ export default function SearchPage() {
                 type="button"
                 onClick={() => removeSearchItem(item.id)}
                 disabled={searchItems.length === 1}
-                title="Remove item"
+                title="ลบรายการ"
               >
                 <Trash2 size={15} />
               </button>
@@ -343,21 +346,21 @@ export default function SearchPage() {
         <StoreFilter
           selected={searchStores}
           onChange={setSearchStores}
-          label="Websites to search"
-          note="Unchecked websites are not queried and will not wait for responses."
+          label="ร้านที่จะค้นหา"
+          note="ร้านที่ไม่ติ๊กจะไม่ถูกค้นหาและไม่ต้องรอผลลัพธ์"
         />
         <StoreFilter
           selected={displayStores}
           onChange={setDisplayStores}
-          label="Stores to show"
-          note="Only controls which returned products are visible."
+          label="ร้านที่จะแสดงผล"
+          note="ควบคุมเฉพาะร้านที่จะแสดงในผลลัพธ์เท่านั้น"
         />
       </div>
 
       {searchedItems.length > 0 && (
         <div className="item-filter-row">
           <button className={activeItemId === "all" ? "active" : ""} onClick={() => setActiveItemId("all")}>
-            All items
+            ทุกรายการ
           </button>
           {searchedItems.map((item) => (
             <button key={item.id} className={activeItemId === item.id ? "active" : ""} onClick={() => setActiveItemId(item.id)}>
@@ -373,13 +376,13 @@ export default function SearchPage() {
           <span>{allCandidates.length} รายการ</span>
           {viewMode === "card" && result && (
             <label className="card-sort-control">
-              Sort cards
+              เรียงการ์ด
               <select value={cardSortMode} onChange={(event) => setCardSortMode(event.target.value as CardSortMode)}>
-                <option value="recommended">Recommended</option>
-                <option value="price_asc">Price: low to high</option>
-                <option value="price_desc">Price: high to low</option>
-                <option value="discount_desc">Biggest discount</option>
-                <option value="name_asc">Name: A-Z</option>
+                <option value="recommended">แนะนำ</option>
+                <option value="price_asc">ราคา: ต่ำไปสูง</option>
+                <option value="price_desc">ราคา: สูงไปต่ำ</option>
+                <option value="discount_desc">ส่วนลดมากที่สุด</option>
+                <option value="name_asc">ชื่อ: ก-ฮ</option>
               </select>
             </label>
           )}
@@ -391,7 +394,7 @@ export default function SearchPage() {
           {displayStores.map((slug) => (
             <StoreStatusBadge
               key={slug}
-              status={result.storeStatuses[slug] ?? { status: "not_searched", message: "Not searched" }}
+              status={result.storeStatuses[slug] ?? { status: "not_searched", message: "ยังไม่ได้ค้นหา" }}
             />
           ))}
         </div>
@@ -399,8 +402,12 @@ export default function SearchPage() {
 
       {!result && <div className="empty-state">เริ่มค้นหาเพื่อดูสินค้าจากร้านค้าจริง</div>}
 
-      {viewMode === "table" && allCandidates.length > 0 && (
-        <ProductResultTable candidates={allCandidates} onWatch={setSelectedCandidate} />
+      {viewMode === "table" && result && (allCandidates.length > 0 || displayStores.some((slug) => result.storeStatuses[slug]?.status === "loading")) && (
+        <ProductResultTable
+          candidates={allCandidates}
+          onWatch={setSelectedCandidate}
+          skeletonRows={displayStores.reduce((sum, slug) => sum + (result.storeStatuses[slug]?.status === "loading" ? topK : 0), 0)}
+        />
       )}
 
       {viewMode === "card" && result && (
@@ -418,14 +425,14 @@ export default function SearchPage() {
                       onClick={() => openExternal(result.storeSearchUrls[slug] ?? "")}
                     >
                       <ExternalLink size={15} />
-                      Query
+                      หน้าค้นหา
                     </button>
                   )}
                   {activeShopeeQuery && shopeeShopIds[slug] && (
                     <button
                       className="store-query-button shopee-query-button"
                       type="button"
-                      title={`Search ${storeLabel(slug)} on Shopee for ${activeShopeeQuery}`}
+                      title={`ค้นหา ${storeLabel(slug)} บน Shopee ด้วยคำว่า ${activeShopeeQuery}`}
                       onClick={() => openExternal(shopeeShopSearchUrl(slug, activeShopeeQuery))}
                     >
                       <ShoppingBag size={15} />
@@ -437,9 +444,13 @@ export default function SearchPage() {
               {(sortedResultsByStore[slug] ?? []).map((candidate) => (
                 <ProductCard key={`${candidate.storeSlug}-${candidate.id}-${candidate.productUrl}`} candidate={candidate} onWatch={setSelectedCandidate} />
               ))}
-              {(sortedResultsByStore[slug] ?? []).length === 0 && (
+              {(sortedResultsByStore[slug] ?? []).length === 0 && result.storeStatuses[slug]?.status === "loading" && (
+                Array.from({ length: topK }).map((_, index) => (
+                  <ProductCardSkeleton key={`${slug}-skeleton-${index}`} />
+                ))
+              )}
+              {(sortedResultsByStore[slug] ?? []).length === 0 && result.storeStatuses[slug]?.status !== "loading" && (
                 <div className="store-column-message">
-                  {result.storeStatuses[slug]?.status === "loading" && <span className="loading-spinner" aria-hidden="true" />}
                   <span>{storeEmptyMessage(slug)}</span>
                 </div>
               )}

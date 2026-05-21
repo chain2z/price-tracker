@@ -177,6 +177,20 @@ async def _fetch_watsons_html(product_url: str) -> str | None:
 
 
 def _watsons_candidate_from_html(product_url: str, html: str) -> ProductCandidateRaw | None:
+    # Watsons embeds the full Angular SSR product state in a
+    # `<script id="wtcth-state" type="application/json">` block. That state
+    # contains the selected variant's *post-promotion* `price` plus separate
+    # `elabOldPrice`/`elabMarkDownPrice` strikethrough fields. The page's
+    # JSON-LD only exposes an aggregate (`AggregateOffer` with high/low) and
+    # for multi-variant items reports the list price as `price`, so JSON-LD
+    # alone misses the sale price.
+    candidate = _watsons_candidate_from_ng_state(product_url, html)
+    if candidate:
+        return candidate
+    return _watsons_candidate_from_jsonld(product_url, html)
+
+
+def _watsons_candidate_from_jsonld(product_url: str, html: str) -> ProductCandidateRaw | None:
     for match in re.finditer(
         r'<script[^>]+type="application/ld\+json"[^>]*>(.*?)</script>',
         html,
@@ -195,9 +209,17 @@ def _watsons_candidate_from_html(product_url: str, html: str) -> ProductCandidat
         offer = product.get("offers")
         if isinstance(offer, list):
             offer = offer[0] if offer else None
-        price = parse_price(offer.get("price") if isinstance(offer, dict) else None)
+        # AggregateOffer exposes lowPrice/highPrice; prefer lowPrice since it
+        # better matches the displayed post-promotion price for variant items.
+        if isinstance(offer, dict):
+            price = parse_price(offer.get("lowPrice") or offer.get("price"))
+            high_price = parse_price(offer.get("highPrice"))
+        else:
+            price = None
+            high_price = None
         if price is None or price <= 0:
             continue
+        original_price = high_price if high_price and high_price > price else None
         availability_raw = str(offer.get("availability") or "") if isinstance(offer, dict) else ""
         image = product.get("image")
         image_url = image if isinstance(image, str) else (image[0] if isinstance(image, list) and image else None)
@@ -213,11 +235,80 @@ def _watsons_candidate_from_html(product_url: str, html: str) -> ProductCandidat
             brand=str(brand).strip() if brand else detect_brand(title),
             size_text=parsed_size.size_text if parsed_size else None,
             image_url=image_url,
+            original_price=original_price,
             availability="in_stock" if "InStock" in availability_raw else "out_of_stock" if "OutOfStock" in availability_raw else "unknown",
             delivery_fee_status="unknown",
             raw_payload={"source": "watsons_jsonld_detail"},
         )
     return None
+
+
+def _watsons_candidate_from_ng_state(product_url: str, html: str) -> ProductCandidateRaw | None:
+    match = re.search(
+        r'<script id="wtcth-state"[^>]*>(.*?)</script>',
+        html,
+        flags=re.DOTALL,
+    )
+    if not match:
+        return None
+    try:
+        state = json.loads(match.group(1))
+    except json.JSONDecodeError:
+        return None
+
+    code = _extract_watsons_code(product_url)
+    product_node = _walk_for_watsons_product_node(state, code)
+    if not product_node:
+        return None
+
+    candidate = raw_json_item_to_candidate(
+        WATSONS_SEARCH_CONFIG,
+        product_node,
+        "watsons_ng_state_detail",
+        product_url,
+    )
+    if not candidate or candidate.current_price <= 0:
+        return None
+    if candidate.product_url != product_url:
+        candidate.product_url = product_url
+    return candidate
+
+
+def _walk_for_watsons_product_node(state: Any, code: str | None) -> dict[str, Any] | None:
+    """Find the dict that holds the full product detail (with elab* fields)
+    for the requested code. Falls back to the richest detail node available."""
+    best: dict[str, Any] | None = None
+    best_score = -1
+
+    def _score(node: dict[str, Any]) -> int:
+        score = 0
+        for key in ("price", "elabPrice", "elabOldPrice", "elabMarkDownPrice", "name"):
+            if isinstance(node.get(key), (dict, str)) and node.get(key):
+                score += 1
+        return score
+
+    def walk(node: Any) -> None:
+        nonlocal best, best_score
+        if isinstance(node, dict):
+            node_code = node.get("code")
+            if (
+                isinstance(node_code, str)
+                and (node.get("price") or node.get("elabPrice") or node.get("elabMarkDownPrice"))
+            ):
+                if code is None or node_code == code or node_code == f"BP_{code}" or f"BP_{node_code}" == code:
+                    score = _score(node)
+                    if score > best_score:
+                        best = node
+                        best_score = score
+            for value in node.values():
+                if isinstance(value, (dict, list)):
+                    walk(value)
+        elif isinstance(node, list):
+            for item in node:
+                walk(item)
+
+    walk(state)
+    return best
 
 
 def _find_product_node(node: Any) -> dict[str, Any] | None:

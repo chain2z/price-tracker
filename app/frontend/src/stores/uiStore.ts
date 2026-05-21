@@ -7,7 +7,7 @@ interface ToastState {
 }
 
 interface UiState {
-  page: "search" | "watchlist" | "history" | "settings";
+  page: "search" | "watchlist" | "history";
   viewMode: ViewMode;
   toast?: ToastState;
   setPage: (page: UiState["page"]) => void;

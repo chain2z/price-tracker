@@ -44,8 +44,21 @@ class LotusSitemapProduct:
     last_modified: str | None = None
 
 
+@dataclass(frozen=True)
+class _CatalogIndex:
+    """Pre-computed scoring artifacts so the per-search loop avoids redoing
+    72k× normalize/detect_brand/keyword_set work. Built once per catalog load."""
+    products: tuple[LotusSitemapProduct, ...]
+    normalized_titles: tuple[str, ...]
+    title_tokens: tuple[frozenset[str], ...]
+    brands: tuple[str | None, ...]
+    token_to_indices: dict[str, list[int]]
+    brand_to_indices: dict[str, list[int]]
+
+
 _PRODUCT_CACHE: list[LotusSitemapProduct] | None = None
 _PRODUCT_CACHE_EXPIRES_AT: datetime | None = None
+_CATALOG_INDEX: _CatalogIndex | None = None
 _CACHE_LOCK = asyncio.Lock()
 
 
@@ -113,15 +126,44 @@ def _product_from_loc(loc_node: ET.Element) -> LotusSitemapProduct | None:
     )
 
 
-def _score_catalog_product(query: str, product: LotusSitemapProduct) -> float:
-    normalized_query = normalize_text(query)
-    normalized_title = normalize_text(product.title)
-    query_brand = detect_brand(query)
-    product_brand = detect_brand(product.title)
-    query_tokens = keyword_set(query)
-    title_tokens = keyword_set(product.title)
+def _build_catalog_index(products: list[LotusSitemapProduct]) -> _CatalogIndex:
+    normalized_titles: list[str] = []
+    title_tokens: list[frozenset[str]] = []
+    brands: list[str | None] = []
+    token_to_indices: dict[str, list[int]] = {}
+    brand_to_indices: dict[str, list[int]] = {}
 
-    score = fuzz.token_set_ratio(normalized_query, normalized_title)
+    for idx, product in enumerate(products):
+        normalized = normalize_text(product.title)
+        tokens = frozenset(token for token in normalized.split() if len(token) > 1)
+        brand = detect_brand(product.title)
+        normalized_titles.append(normalized)
+        title_tokens.append(tokens)
+        brands.append(brand)
+        for token in tokens:
+            token_to_indices.setdefault(token, []).append(idx)
+        if brand:
+            brand_to_indices.setdefault(brand, []).append(idx)
+
+    return _CatalogIndex(
+        products=tuple(products),
+        normalized_titles=tuple(normalized_titles),
+        title_tokens=tuple(title_tokens),
+        brands=tuple(brands),
+        token_to_indices=token_to_indices,
+        brand_to_indices=brand_to_indices,
+    )
+
+
+def _score_indexed_product(
+    normalized_query: str,
+    query_brand: str | None,
+    query_tokens: frozenset[str],
+    normalized_title: str,
+    product_brand: str | None,
+    title_tokens: frozenset[str],
+) -> float:
+    score = float(fuzz.token_set_ratio(normalized_query, normalized_title))
     if query_brand and product_brand == query_brand:
         score += 65
     if query_tokens:
@@ -129,16 +171,6 @@ def _score_catalog_product(query: str, product: LotusSitemapProduct) -> float:
     if normalized_query and normalized_query in normalized_title:
         score += 25
     return score
-
-
-def _should_keep_product(query: str, product: LotusSitemapProduct, score: float) -> bool:
-    query_brand = detect_brand(query)
-    product_brand = detect_brand(product.title)
-    if query_brand and product_brand == query_brand:
-        return True
-    if keyword_set(query) & keyword_set(product.title):
-        return True
-    return score >= 58
 
 
 def _nested_price(value: Any) -> float | None:
@@ -267,7 +299,7 @@ class LotusAdapter(StoreAdapter):
             return products
 
     async def _catalog_products(self) -> list[LotusSitemapProduct]:
-        global _PRODUCT_CACHE, _PRODUCT_CACHE_EXPIRES_AT
+        global _PRODUCT_CACHE, _PRODUCT_CACHE_EXPIRES_AT, _CATALOG_INDEX
 
         now = utc_now()
         if _PRODUCT_CACHE is not None and _PRODUCT_CACHE_EXPIRES_AT and _PRODUCT_CACHE_EXPIRES_AT > now:
@@ -282,13 +314,29 @@ class LotusAdapter(StoreAdapter):
             if disk_products is not None:
                 _PRODUCT_CACHE = disk_products
                 _PRODUCT_CACHE_EXPIRES_AT = now + CACHE_TTL
+                _CATALOG_INDEX = None
                 return disk_products
 
             products = await self._fetch_products_from_sitemap()
             _PRODUCT_CACHE = products
             _PRODUCT_CACHE_EXPIRES_AT = now + CACHE_TTL
+            _CATALOG_INDEX = None
             _write_disk_cache(products)
             return products
+
+    async def _catalog_index(self) -> _CatalogIndex:
+        global _CATALOG_INDEX
+        products = await self._catalog_products()
+        if _CATALOG_INDEX is not None:
+            return _CATALOG_INDEX
+        async with _CACHE_LOCK:
+            if _CATALOG_INDEX is not None:
+                return _CATALOG_INDEX
+            # 72k × normalize_text is CPU-bound (~3-5s); off-thread so we don't
+            # stall the asyncio loop and block other concurrent store searches.
+            index = await asyncio.to_thread(_build_catalog_index, products)
+            _CATALOG_INDEX = index
+            return index
 
     async def _search_api_products(self, query: str, limit: int) -> list[ProductCandidateRaw]:
         headers = {
@@ -362,13 +410,19 @@ class LotusAdapter(StoreAdapter):
         limit: int | None = None,
     ) -> list[ProductCandidateRaw]:
         result_limit = limit or 3
-        for api_query in self._api_query_variants(query):
-            try:
-                api_rows = await self._search_api_products(api_query, result_limit)
-                if api_rows:
-                    return api_rows
-            except Exception:
-                pass
+
+        # Run the API query variants concurrently; previously this looped
+        # serially and waited on each variant's full timeout before trying the
+        # next, which dominated the failure path.
+        variants = self._api_query_variants(query)
+        if variants:
+            api_outcomes = await asyncio.gather(
+                *(self._search_api_products(variant, result_limit) for variant in variants),
+                return_exceptions=True,
+            )
+            for outcome in api_outcomes:
+                if isinstance(outcome, list) and outcome:
+                    return outcome
 
         try:
             live_rows = await scrape_search_page(query, LOTUS_SEARCH_CONFIG, limit=result_limit)
@@ -377,18 +431,48 @@ class LotusAdapter(StoreAdapter):
         except Exception:
             pass
 
-        products = await self._catalog_products()
-        scored = [
-            (_score_catalog_product(query, product), product)
-            for product in products
-        ]
-        matches = [
-            (score, product)
-            for score, product in scored
-            if _should_keep_product(query, product, score)
-        ]
-        matches.sort(key=lambda item: item[0], reverse=True)
-        return [self._to_raw_candidate(product) for _, product in matches[:result_limit]]
+        return await self._sitemap_fallback_search(query, result_limit)
+
+    async def _sitemap_fallback_search(self, query: str, result_limit: int) -> list[ProductCandidateRaw]:
+        index = await self._catalog_index()
+        normalized_query = normalize_text(query)
+        query_brand = detect_brand(query)
+        query_tokens = frozenset(token for token in normalized_query.split() if len(token) > 1)
+
+        # Inverted-index lookup: only score products that share at least one
+        # keyword or brand with the query (typically a few hundred out of 72k).
+        candidate_indices: set[int] = set()
+        for token in query_tokens:
+            candidate_indices.update(index.token_to_indices.get(token, ()))
+        if query_brand:
+            candidate_indices.update(index.brand_to_indices.get(query_brand, ()))
+
+        if not candidate_indices:
+            return []
+
+        scored: list[tuple[float, int]] = []
+        for idx in candidate_indices:
+            normalized_title = index.normalized_titles[idx]
+            title_tokens = index.title_tokens[idx]
+            product_brand = index.brands[idx]
+            score = _score_indexed_product(
+                normalized_query,
+                query_brand,
+                query_tokens,
+                normalized_title,
+                product_brand,
+                title_tokens,
+            )
+            keep = (
+                (bool(query_brand) and product_brand == query_brand)
+                or bool(query_tokens & title_tokens)
+                or score >= 58
+            )
+            if keep:
+                scored.append((score, idx))
+
+        scored.sort(key=lambda item: item[0], reverse=True)
+        return [self._to_raw_candidate(index.products[idx]) for _, idx in scored[:result_limit]]
 
     async def fetch_product_detail(self, product_url: str, location: LocationContext | None = None) -> ProductCandidateRaw | None:
         live = await self._fetch_live_product(product_url)

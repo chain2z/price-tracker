@@ -3,7 +3,7 @@ from sqlalchemy import text
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from app.config import get_settings
-from app.models import Setting, Store, WatchlistCollection
+from app.models import Store, WatchlistCollection
 from app.utils.time import utc_now
 
 
@@ -18,18 +18,6 @@ DEFAULT_STORES = [
     ("Tops Thailand", "tops", "https://www.tops.co.th/th"),
     ("Konvy", "konvy", "https://www.konvy.com"),
 ]
-
-DEFAULT_SETTINGS = {
-    "refreshIntervalHours": "6",
-    "defaultViewMode": "card",
-    "maxCandidatesPerStore": "3",
-    "searchCacheTtlMinutes": "45",
-    "useApproximateLocation": "false",
-    "province": "",
-    "postalCode": "",
-    "locationNote": "",
-    "enabledStores": "lotus,watsons,bigc,tops,konvy",
-}
 
 
 DEFAULT_COLLECTIONS = [
@@ -141,20 +129,6 @@ def init_db() -> None:
                         adapter_status="mock",
                     )
                 )
-        for key, value in DEFAULT_SETTINGS.items():
-            existing = session.exec(select(Setting).where(Setting.key == key)).first()
-            if not existing:
-                session.add(Setting(key=key, value=value, updated_at=utc_now()))
-            elif key == "enabledStores":
-                enabled = [slug.strip() for slug in existing.value.split(",") if slug.strip()]
-                for slug in ["tops", "konvy"]:
-                    if slug not in enabled:
-                        enabled.append(slug)
-                updated_value = ",".join(enabled)
-                if updated_value != existing.value:
-                    existing.value = updated_value
-                    existing.updated_at = utc_now()
-                    session.add(existing)
         for name, color in DEFAULT_COLLECTIONS:
             existing = session.exec(select(WatchlistCollection).where(WatchlistCollection.name == name)).first()
             if not existing:

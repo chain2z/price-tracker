@@ -1,12 +1,10 @@
 import type {
-  AppSettings,
   MultiSearchStreamEvent,
   PriceSnapshot,
   ProductCandidate,
   RefreshResponse,
   SearchResponse,
   SearchStreamEvent,
-  StoreInfo,
   StoreSlug,
   WatchlistCollection,
   WatchlistItem
@@ -209,17 +207,3 @@ export function getPriceHistory(id: number) {
   return request<PriceSnapshot[]>(`/api/watchlist/${id}/price-history`);
 }
 
-export function getSettings() {
-  return request<AppSettings>("/api/settings");
-}
-
-export function updateSettings(settings: Partial<AppSettings>) {
-  return request<AppSettings>("/api/settings", {
-    method: "PATCH",
-    body: jsonBody({ settings })
-  });
-}
-
-export function getStores() {
-  return request<StoreInfo[]>("/api/stores");
-}
