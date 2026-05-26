@@ -3,6 +3,7 @@ import { Link2, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { addWatchlistByUrl, previewWatchlistUrl } from "../lib/api";
 import { formatBaht } from "../lib/format";
+import { imageProxyUrl } from "../lib/runtime";
 import type { ProductCandidate, WatchlistItem } from "../lib/types";
 
 export default function AddByUrlDialog({
@@ -75,7 +76,7 @@ export default function AddByUrlDialog({
 
         {preview && (
           <div className="add-by-url-preview">
-            {preview.imageUrl && <img src={preview.imageUrl} alt={preview.title} referrerPolicy="no-referrer" />}
+            {preview.imageUrl && <img src={imageProxyUrl(preview.imageUrl, preview.storeSlug)} alt={preview.title} referrerPolicy="no-referrer" />}
             <div className="add-by-url-preview-body">
               <div className="add-by-url-store">{preview.storeName}</div>
               <div className="add-by-url-title">{preview.title}</div>

@@ -147,3 +147,8 @@ def score_and_sort_candidates(query: str, candidates: list[ProductCandidateRaw],
     scored = [score_candidate(query, candidate, category) for candidate in candidates]
     relevant = [item for item in scored if _has_search_relevance(query, item)]
     return sorted(relevant, key=lambda item: item.match_score, reverse=True)[:limit]
+
+
+def top_match_score(query: str, candidates: list[ProductCandidateRaw], category: str | None = None) -> float:
+    scored = score_and_sort_candidates(query, candidates, category, limit=1)
+    return scored[0].match_score if scored else 0.0

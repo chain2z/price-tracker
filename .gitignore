@@ -13,7 +13,13 @@ __pycache__/
 app/backend/price_tracker.db
 app/frontend/src-tauri/target/
 app/frontend/src-tauri/gen/
+app/frontend/src-tauri/binaries/
+app/backend/build/
+app/backend/ms-playwright/
 .env
 .env.local
 .logs/
 .claude/
+build-log.txt
+build-tauri-log.txt
+nsis-log.txt

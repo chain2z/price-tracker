@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import { availabilityLabel, deliveryLabel, formatDateTime } from "../lib/format";
 import { openExternal } from "../lib/openExternal";
+import { imageProxyUrl } from "../lib/runtime";
 import type { ProductCandidate } from "../lib/types";
 import PriceBadge from "./PriceBadge";
 import WatchlistButton from "./WatchlistButton";
@@ -8,7 +9,7 @@ import WatchlistButton from "./WatchlistButton";
 export default function ProductCard({ candidate, onWatch }: { candidate: ProductCandidate; onWatch: (candidate: ProductCandidate) => void }) {
   return (
     <article className="product-card">
-      {candidate.imageUrl && <img src={candidate.imageUrl} alt="" className="product-image" referrerPolicy="no-referrer" />}
+      {candidate.imageUrl && <img src={imageProxyUrl(candidate.imageUrl, candidate.storeSlug)} alt="" className="product-image" referrerPolicy="no-referrer" />}
       <div className="product-body">
         <div className="product-meta">
           <span className={`store-dot ${candidate.storeSlug}`}>{candidate.storeName}</span>

@@ -13,6 +13,7 @@ from rapidfuzz import fuzz
 
 from app.adapters.base import AdapterNotImplementedError, LocationContext, ProductCandidateRaw, StoreAdapter
 from app.adapters.browser_search import SEARCH_USER_AGENT, SearchPageConfig, scrape_search_page, select_top_candidates
+from app.config import get_settings
 from app.utils.price_parser import parse_price
 from app.utils.size_parser import parse_size
 from app.utils.text_normalization import detect_brand, keyword_set, normalize_text
@@ -24,7 +25,7 @@ SITEMAP_INDEX_URL = "https://phoenix.lotuss.com/public/sitemap/th/sitemap.xml"
 SITEMAP_NS = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
 PRODUCT_SITEMAP_MARKER = "sitemap-products"
 CACHE_TTL = timedelta(hours=12)
-CACHE_PATH = Path(__file__).resolve().parents[2] / ".cache" / "lotus_products.json"
+CACHE_PATH = get_settings().cache_dir / "lotus_products.json"
 LOTUS_SEARCH_CONFIG = SearchPageConfig(
     store_slug="lotus",
     store_name="Lotus's",
@@ -409,11 +410,14 @@ class LotusAdapter(StoreAdapter):
         location: LocationContext | None = None,
         limit: int | None = None,
     ) -> list[ProductCandidateRaw]:
+        from app.services.matching_service import top_match_score
+
         result_limit = limit or 3
 
         # Run the API query variants concurrently; previously this looped
         # serially and waited on each variant's full timeout before trying the
         # next, which dominated the failure path.
+        best_api_outcome: list[ProductCandidateRaw] | None = None
         variants = self._api_query_variants(query)
         if variants:
             api_outcomes = await asyncio.gather(
@@ -422,7 +426,13 @@ class LotusAdapter(StoreAdapter):
             )
             for outcome in api_outcomes:
                 if isinstance(outcome, list) and outcome:
-                    return outcome
+                    best_api_outcome = outcome
+                    break
+
+        # API returns low-relevance products for some queries; if the top match
+        # is weak, prefer the live scraper instead.
+        if best_api_outcome and top_match_score(query, best_api_outcome, category) >= 60:
+            return best_api_outcome
 
         try:
             live_rows = await scrape_search_page(query, LOTUS_SEARCH_CONFIG, limit=result_limit)
@@ -430,6 +440,9 @@ class LotusAdapter(StoreAdapter):
                 return live_rows
         except Exception:
             pass
+
+        if best_api_outcome:
+            return best_api_outcome
 
         return await self._sitemap_fallback_search(query, result_limit)
 

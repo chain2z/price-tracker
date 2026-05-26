@@ -170,6 +170,14 @@ def _search_cache_key(query: str, category: str | None, store_list: list[str], r
     return json.dumps({"query": normalize_text(query), "category": category, "stores": sorted(store_list), "top_k": result_limit})
 
 
+# Transient failures — caching these would lock the user into the error for the full TTL.
+_NON_CACHEABLE_STATUSES = frozenset({"timeout", "adapter_blocked", "unknown_error"})
+
+
+def _is_cacheable(statuses: dict[str, StoreStatus]) -> bool:
+    return not any(status.status in _NON_CACHEABLE_STATUSES for status in statuses.values())
+
+
 def _search_context(
     session: Session,
     query: str,
@@ -256,7 +264,8 @@ async def search_products(
         storeStatuses=statuses,
         storeSearchUrls=_store_search_urls(query, store_list),
     )
-    _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+    if _is_cacheable(statuses):
+        _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
     return response
 
 
@@ -362,7 +371,8 @@ async def stream_search_products(
         storeStatuses=statuses,
         storeSearchUrls=search_urls,
     )
-    _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+    if _is_cacheable(statuses):
+        _SEARCH_CACHE[cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
     yield {"type": "done", "response": response.model_dump(mode="json")}
 
 
@@ -490,7 +500,8 @@ async def stream_multi_search_products(
         for context in contexts.values():
             if context.remaining == 0:
                 response = _response_for_context(context)
-                _SEARCH_CACHE[context.cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+                if _is_cacheable(context.statuses):
+                    _SEARCH_CACHE[context.cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
                 final_responses[context.item_id] = response
                 yield {"type": "multi_item_done", "itemId": context.item_id, "response": response.model_dump(mode="json")}
 
@@ -518,7 +529,8 @@ async def stream_multi_search_products(
             }
             if context.remaining == 0:
                 response = _response_for_context(context)
-                _SEARCH_CACHE[context.cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
+                if _is_cacheable(context.statuses):
+                    _SEARCH_CACHE[context.cache_key] = CacheEntry(utc_now() + timedelta(seconds=settings.search_cache_ttl_seconds), response)
                 final_responses[item_id] = response
                 yield {"type": "multi_item_done", "itemId": item_id, "response": response.model_dump(mode="json")}
     finally:

@@ -1,18 +1,6 @@
-import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
 
-declare global {
-  interface Window {
-    __TAURI__?: unknown;
-    __TAURI_INTERNALS__?: unknown;
-  }
-}
-
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
-
-function isTauriRuntime(): boolean {
-  // Tauri v2 exposes __TAURI_INTERNALS__; v1 exposes __TAURI__.
-  return typeof window.__TAURI_INTERNALS__ !== "undefined" || typeof window.__TAURI__ !== "undefined";
-}
+import { getApiBase, isTauriRuntime } from "./runtime";
 
 function isHttpUrl(url: string): boolean {
   return url.startsWith("http://") || url.startsWith("https://");
@@ -20,7 +8,8 @@ function isHttpUrl(url: string): boolean {
 
 async function backendOpenUrls(urls: string[]): Promise<boolean> {
   try {
-    const response = await fetch(`${API_BASE}/api/shell/open-urls`, {
+    const base = await getApiBase();
+    const response = await fetch(`${base}/api/shell/open-urls`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ urls })
@@ -33,17 +22,26 @@ async function backendOpenUrls(urls: string[]): Promise<boolean> {
   }
 }
 
-export async function openExternal(url: string): Promise<void> {
-  if (!isHttpUrl(url)) return;
+async function openOne(url: string): Promise<boolean> {
   if (isTauriRuntime()) {
     try {
-      await invoke("open_urls_in_browser_window", { urls: [url] });
-      return;
+      await openUrl(url);
+      return true;
     } catch (error) {
-      console.error("Tauri open command failed; falling back to window.open", error);
+      console.error("Tauri plugin-opener failed", error);
+      return false;
     }
   }
-  window.open(url, "_blank", "noopener,noreferrer");
+  const opened = window.open(url, "_blank", "noopener,noreferrer");
+  return Boolean(opened);
+}
+
+export async function openExternal(url: string): Promise<void> {
+  if (!isHttpUrl(url)) return;
+  if (await openOne(url)) return;
+  // Tauri plugin failed AND window.open failed — last-ditch: ask the backend
+  // to spawn the URL via the OS shell.
+  await backendOpenUrls([url]);
 }
 
 export async function openManyExternal(urls: string[]): Promise<void> {
@@ -53,26 +51,26 @@ export async function openManyExternal(urls: string[]): Promise<void> {
     return;
   }
 
-  // Inside the Tauri desktop app we can spawn the system default browser with
-  // an explicit "new window" flag — that's the real intended behavior.
   if (isTauriRuntime()) {
-    try {
-      await invoke("open_urls_in_browser_window", { urls: unique });
-      return;
-    } catch (error) {
-      console.error("Tauri open command failed; falling back to backend shell", error);
+    let allOk = true;
+    for (const url of unique) {
+      try {
+        await openUrl(url);
+      } catch (error) {
+        console.error("Tauri plugin-opener failed for", url, error);
+        allOk = false;
+        break;
+      }
     }
+    if (allOk) return;
+    // Some failed — try the backend so the user still gets the tabs.
   }
 
-  // Vite dev / plain browser: ask the backend to spawn the URLs via the OS.
-  // Backend uses the same registry-based browser detection as the Tauri
-  // command, so the user gets a real new window of the default browser
-  // regardless of the page's popup-blocker policy.
   const ok = await backendOpenUrls(unique);
   if (ok) return;
 
-  // Backend unreachable — last-ditch fallback: synthetic <a target=_blank>
-  // clicks. Browsers may block all but the first.
+  // Browser fallback: synthetic <a target=_blank> clicks. Browsers may block
+  // all but the first.
   for (const url of unique) {
     const anchor = document.createElement("a");
     anchor.href = url;

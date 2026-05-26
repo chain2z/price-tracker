@@ -336,15 +336,24 @@ class TopsAdapter(StoreAdapter):
         location: LocationContext | None = None,
         limit: int | None = None,
     ) -> list[ProductCandidateRaw]:
+        from app.services.matching_service import top_match_score
+
         result_limit = limit or 3
         first_error: Exception | None = None
+        best_api_outcome: list[ProductCandidateRaw] | None = None
         for live_query in tops_search_queries(query):
             try:
                 rows = await scrape_tops_next_search(query, result_limit, live_query=live_query)
                 if rows:
-                    return rows
+                    best_api_outcome = rows
+                    break
             except Exception as exc:
                 first_error = first_error or exc
+
+        # API returns low-relevance products for some queries; if the top match
+        # is weak, prefer the live scraper instead.
+        if best_api_outcome and top_match_score(query, best_api_outcome, category) >= 60:
+            return best_api_outcome
 
         for live_query in tops_search_queries(query):
             try:
@@ -353,6 +362,10 @@ class TopsAdapter(StoreAdapter):
                     return rows
             except Exception as exc:
                 first_error = first_error or exc
+
+        if best_api_outcome:
+            return best_api_outcome
+
         if os.getenv("PRICE_TRACKER_TOPS_SLOW_FALLBACK") != "true":
             return []
 

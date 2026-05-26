@@ -10,14 +10,15 @@ import type {
   WatchlistItem
 } from "./types";
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "http://127.0.0.1:8000";
+import { getApiBase } from "./runtime";
 
 function jsonBody(value: unknown): string {
   return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
+  const base = await getApiBase();
+  const response = await fetch(`${base}${path}`, {
     headers: {
       "Content-Type": "application/json",
       ...(init?.headers ?? {})
@@ -43,7 +44,8 @@ export async function searchProductsStream(
   onEvent: (event: SearchStreamEvent) => void,
   signal?: AbortSignal
 ) {
-  const response = await fetch(`${API_BASE}/api/search/stream`, {
+  const base = await getApiBase();
+  const response = await fetch(`${base}/api/search/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: jsonBody({ ...input, query: encodeURIComponent(input.query) }),
@@ -91,7 +93,8 @@ export async function searchProductsMultiStream(
   onEvent: (event: MultiSearchStreamEvent) => void,
   signal?: AbortSignal
 ) {
-  const response = await fetch(`${API_BASE}/api/search/multi/stream`, {
+  const base = await getApiBase();
+  const response = await fetch(`${base}/api/search/multi/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: jsonBody({
